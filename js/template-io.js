@@ -98,11 +98,11 @@ export function renderTemplatePrintableCanvas(template, { width = 1414, height =
   // Tiêu đề phiếu ở góc trên trái (tránh đè lên vùng SBD/Mã đề)
   ctx.fillStyle = '#0f172a';
   ctx.font = `bold ${Math.round(width * 0.022)}px sans-serif`;
-  ctx.fillText('PHIẾU TRẢ LỜI TRẮC NGHIỆM', padX + 24, padY + 34);
+  ctx.fillText('PHIẾU TRẢ LỜI TRẮC NGHIỆM', padX + 48, padY + 34);
   ctx.font = `${Math.round(width * 0.013)}px sans-serif`;
   ctx.fillStyle = '#475569';
-  ctx.fillText(`Mẫu: ${template.name || template.id} (${template.paperSize || 'A4'})`, padX + 24, padY + 60);
-  ctx.fillText('Họ và tên: ..................................................   Lớp: ..............', padX + 24, padY + 90);
+  ctx.fillText(`Mẫu: ${template.name || template.id} (${template.paperSize || 'A4'})`, padX + 48, padY + 60);
+  ctx.fillText('Họ và tên: ..................................................   Lớp: ..............', padX + 48, padY + 90);
 
   const layout = generateBubbleCoordinates(template);
 

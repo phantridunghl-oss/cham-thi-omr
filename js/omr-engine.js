@@ -124,6 +124,22 @@ function quadArea(pts) {
   return Math.abs(area) * 0.5;
 }
 
+/** Ô định vị thật: ô đen đặc được bao quanh bởi giấy sáng (loại hoa văn nền bàn). */
+function isOnPaper(gray, w, h, c) {
+  const at = (x, y) => gray[Math.max(0, Math.min(h - 1, Math.round(y))) * w + Math.max(0, Math.min(w - 1, Math.round(x)))];
+  const core = at(c.x, c.y);
+  let bright = 0;
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8;
+    const dx = Math.cos(a);
+    const dy = Math.sin(a);
+    const k = 1.2 / Math.max(Math.abs(dx), Math.abs(dy)); // chu vi hình vuông lớn hơn ô
+    const v = at(c.x + dx * k * c.bw * 0.85, c.y + dy * k * c.bh * 0.85);
+    if (v > core + 45 && v > 105) bright++;
+  }
+  return bright >= 15;
+}
+
 export function detectFiducialCornersFromImageData(imageData) {
   const { data, width: w, height: h } = imageData;
   const imgArea = w * h;
@@ -224,6 +240,10 @@ export function detectFiducialCornersFromImageData(imageData) {
       }
     }
   }
+
+  // Ưu tiên ứng viên nằm trên giấy; chỉ dùng tất cả khi không đủ 4
+  const onPaper = candidates.filter((c) => c.extent >= 0.6 && isOnPaper(gray, w, h, c));
+  if (onPaper.length >= 4) candidates.splice(0, candidates.length, ...onPaper);
 
   if (candidates.length < 4) return null;
 
@@ -327,6 +347,9 @@ export function detectFiducialCornersPartial(imageData) {
       }
     }
   }
+
+  const onPaper = candidates.filter((c) => c.area / (c.bw * c.bh) >= 0.6 && isOnPaper(gray, w, h, c));
+  if (onPaper.length >= 4) candidates.splice(0, candidates.length, ...onPaper);
 
   const targets = [
     { x: 0, y: 0 },

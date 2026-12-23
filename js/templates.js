@@ -553,6 +553,52 @@ for (const [total, cols, height, radius] of [
   };
 }
 
+// Phiếu 3 phần mẫu Bộ GD&ĐT (toạ độ đo từ phiếu thật, chuẩn hoá theo 4 ô đen ngoài cùng)
+{
+  const G = {"sbd":[[0.7632,0.0791],[0.8729,0.0787],[0.87,0.2695],[0.7623,0.2697]],"code":[[0.9262,0.0757],[0.971,0.0756],[0.966,0.2684],[0.923,0.2683]],"p1":[[[0.0964,0.3739],[0.2335,0.374],[0.2322,0.521],[0.0955,0.5207]],[[0.3259,0.3735],[0.466,0.3736],[0.4647,0.5208],[0.3259,0.5211]],[[0.557,0.3731],[0.6967,0.372],[0.6964,0.5201],[0.5563,0.521]],[[0.7897,0.3715],[0.9274,0.37],[0.928,0.5177],[0.7899,0.5197]]],"p2":[[[0.093,0.609],[0.1385,0.6097],[0.1389,0.6578],[0.0927,0.6572]],[[0.1864,0.6098],[0.2311,0.6093],[0.2314,0.6575],[0.1852,0.6574]],[[0.3246,0.6095],[0.3719,0.6096],[0.3713,0.6579],[0.3249,0.6578]],[[0.4175,0.6098],[0.4648,0.6093],[0.4649,0.6576],[0.4177,0.6575]],[[0.5562,0.609],[0.6036,0.6085],[0.6027,0.6569],[0.5562,0.6568]],[[0.6502,0.6081],[0.6977,0.6076],[0.6976,0.656],[0.6501,0.6559]],[[0.7902,0.6061],[0.8361,0.6057],[0.8367,0.6542],[0.79,0.6546]],[[0.8821,0.6047],[0.9289,0.6042],[0.9294,0.6527],[0.8818,0.6532]]],"p3":[[[0.0831,0.7539],[0.1786,0.7536],[0.1761,0.9414],[0.081,0.9415]],[[0.2321,0.7526],[0.3279,0.7523],[0.3273,0.9403],[0.2319,0.9404]],[[0.3808,0.7513],[0.4767,0.751],[0.4771,0.9392],[0.3815,0.9394]],[[0.5281,0.75],[0.6242,0.7498],[0.6257,0.9382],[0.5299,0.9383]],[[0.6782,0.7488],[0.7746,0.7485],[0.7763,0.9371],[0.6802,0.9372]],[[0.827,0.7475],[0.9236,0.7472],[0.9255,0.936],[0.8293,0.9362]]]};
+  // Lưới ô tròn nội suy từ 4 ô ở góc: [trên-trái, trên-phải, dưới-phải, dưới-trái]
+  const at = ([a, b, c, d], u, v) => [0, 1].map((i) => Number(((a[i] * (1 - u) + b[i] * u) * (1 - v) + (d[i] * (1 - u) + c[i] * u) * v).toFixed(4)));
+  const bubbles = [];
+  const add = (section, question, subItem, value, grid, u, v) => {
+    const [x, y] = at(grid, u, v);
+    bubbles.push({ section, question, subItem, value, x, y, r: 0.0092 });
+  };
+  for (const [sec, grid, cols] of [['sbd', G.sbd, 6], ['examCode', G.code, 3]]) {
+    for (let c = 0; c < cols; c++) for (let d = 0; d < 10; d++) add(sec, null, c, String(d), grid, c / (cols - 1), d / 9);
+  }
+  G.p1.forEach((grid, block) => {
+    for (let row = 0; row < 10; row++) ['A', 'B', 'C', 'D'].forEach((val, o) => add('part1', block * 10 + row + 1, null, val, grid, o / 3, row / 9));
+  });
+  G.p2.forEach((grid, q) => {
+    ['a', 'b', 'c', 'd'].forEach((sub, row) => ['Đ', 'S'].forEach((val, o) => add('part2', q + 1, sub, val, grid, o, row / 3)));
+  });
+  G.p3.forEach((grid, q) => {
+    ['-', ',', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].forEach((val, row) => {
+      const cols = val === '-' ? [0] : val === ',' ? [1, 2] : [0, 1, 2, 3];
+      cols.forEach((c) => add('part3', q + 1, c, val, grid, c / 3, row / 11));
+    });
+  });
+  BUILTIN_TEMPLATES.bgd_3_phan = {
+    id: 'bgd_3_phan',
+    name: 'Phiếu Bộ GD&ĐT 3 phần (40 - 8 - 6)',
+    shortName: 'Phiếu Bộ GD 3 phần',
+    description: 'Phiếu in của Bộ: SBD 6 cột, Mã đề 3 cột, 40 câu ABCD, 8 câu Đúng/Sai, 6 câu trả lời ngắn',
+    paperSize: 'A4',
+    aspectRatio: 0.707,
+    referenceFrame: 'fiducial_4_corners',
+    fiducials: STANDARD_FIDUCIALS,
+    defaultLimits: { part1: 40, part2: 8, part3: 6 },
+    sections: {
+      sbd: { label: 'Số báo danh', cols: 6 },
+      examCode: { label: 'Mã đề thi', cols: 3 },
+      part1: { label: 'Phần I', totalQuestions: 40 },
+      part2: { label: 'Phần II', totalQuestions: 8 },
+      part3: { label: 'Phần III', totalQuestions: 6, colsPerQuestion: 4 }
+    },
+    customBubbles: bubbles
+  };
+}
+
 export const TEMPLATES = { ...BUILTIN_TEMPLATES };
 
 function safeReadStorage(key, fallback) {
