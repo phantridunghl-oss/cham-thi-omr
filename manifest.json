@@ -1,0 +1,20 @@
+{
+  "name": "Chấm Thi OMR - Trắc Nghiệm Offline",
+  "short_name": "OMR Chấm Thi",
+  "description": "Ứng dụng PWA chấm phiếu trả lời trắc nghiệm OMR chạy hoàn toàn trên trình duyệt, hỗ trợ mẫu THPT 2025 3 phần, không cần backend.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f766e",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
