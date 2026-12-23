@@ -1,11 +1,10 @@
 /**
- * js/omr-engine.js
- * Lõi xử lý ảnh OMR chạy hoàn toàn trên trình duyệt bằng OpenCV.js:
- * 1. Tải bất đồng bộ OpenCV.js có báo cáo tiến trình
- * 2. Nhận diện 4 ô vuông định vị góc -> tự xoay chiều (90°/180°) -> warpPerspective 1000x1414
- * 3. Đọc fillRatio từng ô tròn -> phân loại Bỏ trống (<0.28) / Tô đúp (<0.12) / Đáp án đậm nhất
- * 4. Hỗ trợ Debug Grid (vẽ toàn bộ khung bao + vòng tròn + live calibration) & chấm lại ảnh đã căn phẳng
- * 5. Xuất ảnh phiếu trả bài cá nhân kèm khung tổng kết điểm số rõ ràng (Họ tên, SBD, Mã đề, Điểm từng phần, Tổng điểm)
+ * js/omr-engine.js (v2.0.0 — Pure JS + HTML5 Canvas 2D OMR Engine)
+ * Thuần HTML5 Canvas 2D — không dùng thư viện ngoài (0 MB tải ngoài, khởi chạy tức thì 0.1s, chạy 100% Offline, không treo RAM điện thoại):
+ * 1. Chuyển ảnh xám (Luminance) + Cân bằng sáng cục bộ Integral Image Adaptive Threshold (Bradley-Roth O(1)/pixel)
+ * 2. Tìm 4 ô vuông đen định vị ở 4 góc ảnh bằng Connected-Component Labeling (iterative stack)
+ * 3. Biến đổi phối cảnh Projective Homography (3x3 DLT + Gaussian Elimination) & Bilinear Warp về 1000 x 1414 px
+ * 4. Tự kiểm tra xoay chiều (180° / 90°), đo fillRatio từng ô tròn, Debug Grid & xuất ảnh phiếu trả bài cá nhân
  */
 
 import { generateBubbleCoordinates } from './templates.js';
@@ -18,183 +17,96 @@ export const OMR_THRESHOLDS = {
   DOUBLE_DIFF_MAX: 0.12
 };
 
-export const LOCAL_OPENCV_URL = './js/opencv.js';
-
-let cvLoadPromise = null;
-let cvReady = false;
+export const ENGINE_INFO = {
+  name: 'Pure JS Canvas 2D OMR',
+  version: '2.1.0',
+  requiresOpenCV: false
+};
 
 export function isOpenCVReady() {
-  return cvReady && typeof window.cv !== 'undefined' && typeof window.cv.Mat === 'function';
-}
-
-function waitForLocalCvRuntime(onProgress, timeoutMs = 25000) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error('Khởi tạo WebAssembly OpenCV.js quá thời gian cho phép.'));
-    }, timeoutMs);
-
-    const finish = (cvObj) => {
-      clearTimeout(timer);
-      if (cvObj && typeof cvObj.Mat === 'function') {
-        window.cv = cvObj;
-        cvReady = true;
-        onProgress({
-          percent: 100,
-          text: 'OpenCV.js nội bộ đã sẵn sàng (100% Online & Offline)',
-          status: 'ready'
-        });
-        resolve(cvObj);
-      } else {
-        reject(new Error('Đối tượng OpenCV (window.cv) không hợp lệ sau khi nạp.'));
-      }
-    };
-
-    const pollIfNeeded = () => {
-      if (typeof window.cv !== 'undefined' && typeof window.cv.Mat === 'function') {
-        finish(window.cv);
-        return true;
-      }
-      return false;
-    };
-
-    if (pollIfNeeded()) return;
-
-    const rawCv = window.cv;
-    if (!rawCv) {
-      // Một số bản build gán window.cv ngay sau microtask onload
-      const pollInterval = setInterval(() => {
-        if (typeof window.cv !== 'undefined') {
-          clearInterval(pollInterval);
-          if (typeof window.cv.Mat === 'function') {
-            finish(window.cv);
-          } else if (typeof window.cv.then === 'function') {
-            window.cv.then(finish).catch((e) => {
-              clearTimeout(timer);
-              reject(e);
-            });
-          } else {
-            const prev = window.cv['onRuntimeInitialized'];
-            window.cv['onRuntimeInitialized'] = () => {
-              if (typeof prev === 'function') {
-                try { prev(); } catch {}
-              }
-              finish(window.cv);
-            };
-          }
-        }
-      }, 60);
-      setTimeout(() => clearInterval(pollInterval), timeoutMs);
-      return;
-    }
-
-    if (typeof rawCv.then === 'function') {
-      rawCv.then(finish).catch((err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
-      return;
-    }
-
-    const prevCallback = rawCv['onRuntimeInitialized'];
-    rawCv['onRuntimeInitialized'] = () => {
-      if (typeof prevCallback === 'function') {
-        try { prevCallback(); } catch {}
-      }
-      finish(window.cv);
-    };
-  });
+  return true;
 }
 
 export function loadOpenCV(onProgress = () => {}) {
-  if (isOpenCVReady()) {
-    onProgress({
-      percent: 100,
-      text: 'OpenCV.js nội bộ đã sẵn sàng (100% Online & Offline)',
-      status: 'ready'
-    });
-    return Promise.resolve(window.cv);
-  }
-  if (cvLoadPromise) return cvLoadPromise;
-
-  cvLoadPromise = new Promise((resolve, reject) => {
-    let pct = 15;
-    onProgress({
-      percent: pct,
-      text: 'Đang nạp OpenCV.js nội bộ (./js/opencv.js)...',
-      status: 'loading'
-    });
-
-    const smoothTimer = setInterval(() => {
-      if (pct < 82) {
-        pct = Math.min(82, pct + 8);
-        onProgress({
-          percent: pct,
-          text: `Đang nạp OpenCV.js nội bộ (${pct}%)...`,
-          status: 'loading'
-        });
-      }
-    }, 220);
-
-    const fail = (message) => {
-      clearInterval(smoothTimer);
-      cvLoadPromise = null;
-      onProgress({ percent: 0, text: message, status: 'error' });
-      reject(new Error(message));
-    };
-
-    const existing = document.querySelector('script[data-opencv-local="true"]');
-    if (existing) {
-      if (typeof window.cv !== 'undefined') {
-        clearInterval(smoothTimer);
-        onProgress({ percent: 90, text: 'Đang khởi tạo WebAssembly OpenCV.js...', status: 'loading' });
-        waitForLocalCvRuntime(onProgress).then(resolve).catch((err) => fail(err.message));
-        return;
-      }
-      existing.remove();
-    }
-
-    try {
-      const script = document.createElement('script');
-      script.async = true;
-      script.defer = true;
-      script.src = LOCAL_OPENCV_URL;
-      script.dataset.opencvLocal = 'true';
-
-      script.onload = () => {
-        try {
-          clearInterval(smoothTimer);
-          onProgress({ percent: 90, text: 'Đang khởi tạo WebAssembly OpenCV.js...', status: 'loading' });
-          waitForLocalCvRuntime(onProgress).then(resolve).catch((err) => fail(err?.message || 'Lỗi khởi tạo OpenCV.js'));
-        } catch (onloadErr) {
-          fail(onloadErr?.message || 'Lỗi bộ nhớ khi khởi tạo OpenCV.js trên thiết bị.');
-        }
-      };
-
-      script.onerror = () => {
-        try { script.remove(); } catch {}
-        fail('Không tìm thấy file ./js/opencv.js trong thư mục dự án. Hãy đặt file opencv.js vào thư mục js/ rồi bấm "Thử tải lại".');
-      };
-
-      document.head.appendChild(script);
-    } catch (injectErr) {
-      fail(injectErr?.message || 'Không thể nạp thẻ script OpenCV.js.');
-    }
+  onProgress({
+    percent: 100,
+    text: 'Lõi Pure JS Canvas 2D sẵn sàng tức thì (Offline 100%)',
+    status: 'ready'
   });
-
-  return cvLoadPromise;
+  return Promise.resolve(ENGINE_INFO);
 }
 
 export function retryLoadOpenCV(onProgress = () => {}) {
-  if (!isOpenCVReady()) {
-    cvLoadPromise = null;
-    const old = document.querySelector('script[data-opencv-local="true"]');
-    if (old) old.remove();
-  }
   return loadOpenCV(onProgress);
 }
 
 // ============================================================================
-// 1. NHẬN DIỆN 4 Ô VUÔNG ĐỊNH VỊ, TỰ XOAY CHIỀU & CĂN PHẲNG 1000 x 1414
+// 1. TIỆN ÍCH ẢNH THUẦN JS (GRAYSCALE, INTEGRAL IMAGE, ADAPTIVE THRESHOLD)
+// ============================================================================
+
+function rgbaToGray(rgba, width, height) {
+  const len = width * height;
+  const gray = new Uint8Array(len);
+  for (let i = 0, p = 0; i < len; i++, p += 4) {
+    gray[i] = (77 * rgba[p] + 150 * rgba[p + 1] + 29 * rgba[p + 2]) >> 8;
+  }
+  return gray;
+}
+
+function buildIntegralImage(gray, width, height) {
+  const stride = width + 1;
+  const integral = new Int32Array(stride * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let rowSum = 0;
+    const gRow = y * width;
+    const prevRow = y * stride;
+    const curRow = (y + 1) * stride;
+    for (let x = 0; x < width; x++) {
+      rowSum += gray[gRow + x];
+      integral[curRow + x + 1] = integral[prevRow + x + 1] + rowSum;
+    }
+  }
+  return integral;
+}
+
+/**
+ * Cân bằng sáng cục bộ bằng Integral Image (O(1) mỗi pixel).
+ * Trả về mảng nhị phân Uint8Array: 1 = pixel tối (mực tô/ô đen), 0 = nền giấy trắng.
+ */
+export function adaptiveThresholdBinary(gray, width, height, radius = 16, ratio = 0.84, minDelta = 12, maxInkGray = 178) {
+  const integral = buildIntegralImage(gray, width, height);
+  const stride = width + 1;
+  const bin = new Uint8Array(width * height);
+
+  for (let y = 0; y < height; y++) {
+    const y0 = y - radius < 0 ? 0 : y - radius;
+    const y1 = y + radius >= height ? height - 1 : y + radius;
+    const iy0 = y0 * stride;
+    const iy1 = (y1 + 1) * stride;
+    const rowOff = y * width;
+
+    for (let x = 0; x < width; x++) {
+      const x0 = x - radius < 0 ? 0 : x - radius;
+      const x1 = x + radius >= width ? width - 1 : x + radius;
+      const area = (x1 - x0 + 1) * (y1 - y0 + 1);
+      const sum =
+        integral[iy1 + x1 + 1] -
+        integral[iy0 + x1 + 1] -
+        integral[iy1 + x0] +
+        integral[iy0 + x0];
+
+      const mean = sum / area;
+      const g = gray[rowOff + x];
+      if (g < maxInkGray && g < mean * ratio && mean - g >= minDelta) {
+        bin[rowOff + x] = 1;
+      }
+    }
+  }
+  return bin;
+}
+
+// ============================================================================
+// 2. TÌM 4 Ô VUÔNG ĐEN ĐỊNH VỊ Ở 4 GÓC BẰNG CONNECTED COMPONENTS
 // ============================================================================
 
 function orderQuadPoints(pts) {
@@ -203,326 +115,553 @@ function orderQuadPoints(pts) {
   return [sumSorted[0], diffSorted[0], sumSorted[3], diffSorted[3]];
 }
 
-export function detectFiducialCorners(srcMat) {
-  const cv = window.cv;
-  const w = srcMat.cols;
-  const h = srcMat.rows;
+function quadArea(pts) {
+  let area = 0;
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    area += pts[i].x * pts[j].y - pts[j].x * pts[i].y;
+  }
+  return Math.abs(area) * 0.5;
+}
+
+export function detectFiducialCornersFromImageData(imageData) {
+  const { data, width: w, height: h } = imageData;
   const imgArea = w * h;
+  const gray = rgbaToGray(data, w, h);
+  const radius = Math.max(8, Math.round(Math.min(w, h) * 0.028));
+  const bin = adaptiveThresholdBinary(gray, w, h, radius, 0.80, 16, 155);
 
-  const gray = new cv.Mat();
-  const blurred = new cv.Mat();
-  const thresh = new cv.Mat();
-  const contours = new cv.MatVector();
-  const hierarchy = new cv.Mat();
+  const visited = new Uint8Array(imgArea);
+  const stack = new Int32Array(Math.min(imgArea, 65536));
+  const candidates = [];
 
-  try {
-    cv.cvtColor(srcMat, gray, cv.COLOR_RGBA2GRAY);
-    cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0);
+  const minArea = Math.max(18, imgArea * 0.00010);
+  const maxArea = imgArea * 0.018;
+  const maxDim = Math.min(w, h) * 0.14;
 
-    let blockSize = Math.round(Math.min(w, h) * 0.035);
-    if (blockSize < 11) blockSize = 11;
-    if (blockSize % 2 === 0) blockSize += 1;
+  for (let y = 1; y < h - 1; y++) {
+    const rowOff = y * w;
+    for (let x = 1; x < w - 1; x++) {
+      const startIdx = rowOff + x;
+      if (!bin[startIdx] || visited[startIdx]) continue;
 
-    cv.adaptiveThreshold(blurred, thresh, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, blockSize, 10);
-    cv.findContours(thresh, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+      let sp = 0;
+      stack[sp++] = startIdx;
+      visited[startIdx] = 1;
 
-    const minArea = imgArea * 0.00012;
-    const maxArea = imgArea * 0.015;
-    const candidates = [];
+      let area = 0;
+      let minX = x;
+      let maxX = x;
+      let minY = y;
+      let maxY = y;
+      let sumX = 0;
+      let sumY = 0;
+      let overflow = false;
 
-    for (let i = 0; i < contours.size(); i++) {
-      const cnt = contours.get(i);
-      const area = cv.contourArea(cnt);
-      if (area < minArea || area > maxArea) {
-        cnt.delete();
+      while (sp > 0) {
+        const idx = stack[--sp];
+        const py = (idx / w) | 0;
+        const px = idx - py * w;
+        area++;
+        sumX += px;
+        sumY += py;
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+
+        if (area > maxArea) {
+          overflow = true;
+        }
+
+        // 4-connected neighbors
+        if (px + 1 < w) {
+          const n = idx + 1;
+          if (bin[n] && !visited[n]) {
+            visited[n] = 1;
+            if (sp < stack.length) stack[sp++] = n;
+          }
+        }
+        if (px > 0) {
+          const n = idx - 1;
+          if (bin[n] && !visited[n]) {
+            visited[n] = 1;
+            if (sp < stack.length) stack[sp++] = n;
+          }
+        }
+        if (py + 1 < h) {
+          const n = idx + w;
+          if (bin[n] && !visited[n]) {
+            visited[n] = 1;
+            if (sp < stack.length) stack[sp++] = n;
+          }
+        }
+        if (py > 0) {
+          const n = idx - w;
+          if (bin[n] && !visited[n]) {
+            visited[n] = 1;
+            if (sp < stack.length) stack[sp++] = n;
+          }
+        }
+      }
+
+      if (overflow || area < minArea || area > maxArea) continue;
+      const bw = maxX - minX + 1;
+      const bh = maxY - minY + 1;
+      if (bw > maxDim || bh > maxDim) continue;
+
+      const aspect = bw / bh;
+      const extent = area / (bw * bh);
+      if (aspect >= 0.55 && aspect <= 1.75 && extent >= 0.52) {
+        candidates.push({
+          x: sumX / area,
+          y: sumY / area,
+          area,
+          bw,
+          bh,
+          extent
+        });
+      }
+    }
+  }
+
+  if (candidates.length < 4) return null;
+
+  const targets = [
+    { x: 0, y: 0 },
+    { x: w, y: 0 },
+    { x: w, y: h },
+    { x: 0, y: h }
+  ];
+
+  // Ưu tiên các ô nằm gần 4 góc ngoài cùng (trong 42% vùng mỗi góc)
+  const corners = [];
+  const used = new Set();
+
+  for (const t of targets) {
+    let bestIdx = -1;
+    let bestScore = Infinity;
+    for (let i = 0; i < candidates.length; i++) {
+      if (used.has(i)) continue;
+      const c = candidates[i];
+      const dx = (c.x - t.x) / w;
+      const dy = (c.y - t.y) / h;
+      if (Math.abs(dx) > 0.45 || Math.abs(dy) > 0.45) continue;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < bestScore) {
+        bestScore = distSq;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx === -1) return null;
+    used.add(bestIdx);
+    corners.push(candidates[bestIdx]);
+  }
+
+  const ordered = orderQuadPoints(corners);
+  const qArea = quadArea(ordered);
+  if (qArea < imgArea * 0.25) return null;
+
+  return ordered;
+}
+
+/**
+ * Phiên bản nhận diện từng góc độc lập cho Live AR Overlay trên Camera:
+ * Trả về { found, foundCount, corners, partialCorners: [TL, TR, BR, BL] } (null nếu góc bị thiếu sáng/khuất)
+ */
+export function detectFiducialCornersPartial(imageData) {
+  const { data, width: w, height: h } = imageData;
+  const imgArea = w * h;
+  const gray = rgbaToGray(data, w, h);
+  const radius = Math.max(8, Math.round(Math.min(w, h) * 0.028));
+  const bin = adaptiveThresholdBinary(gray, w, h, radius, 0.80, 16, 155);
+
+  const visited = new Uint8Array(imgArea);
+  const stack = new Int32Array(Math.min(imgArea, 65536));
+  const candidates = [];
+
+  const minArea = Math.max(16, imgArea * 0.00010);
+  const maxArea = imgArea * 0.018;
+  const maxDim = Math.min(w, h) * 0.14;
+
+  for (let y = 1; y < h - 1; y++) {
+    const rowOff = y * w;
+    for (let x = 1; x < w - 1; x++) {
+      const startIdx = rowOff + x;
+      if (!bin[startIdx] || visited[startIdx]) continue;
+
+      let sp = 0;
+      stack[sp++] = startIdx;
+      visited[startIdx] = 1;
+
+      let area = 0, minX = x, maxX = x, minY = y, maxY = y, sumX = 0, sumY = 0;
+      let overflow = false;
+
+      while (sp > 0) {
+        const idx = stack[--sp];
+        const py = (idx / w) | 0;
+        const px = idx - py * w;
+        area++;
+        sumX += px;
+        sumY += py;
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+        if (area > maxArea) overflow = true;
+
+        if (px + 1 < w && bin[idx + 1] && !visited[idx + 1]) { visited[idx + 1] = 1; if (sp < stack.length) stack[sp++] = idx + 1; }
+        if (px > 0 && bin[idx - 1] && !visited[idx - 1]) { visited[idx - 1] = 1; if (sp < stack.length) stack[sp++] = idx - 1; }
+        if (py + 1 < h && bin[idx + w] && !visited[idx + w]) { visited[idx + w] = 1; if (sp < stack.length) stack[sp++] = idx + w; }
+        if (py > 0 && bin[idx - w] && !visited[idx - w]) { visited[idx - w] = 1; if (sp < stack.length) stack[sp++] = idx - w; }
+      }
+
+      if (overflow || area < minArea || area > maxArea) continue;
+      const bw = maxX - minX + 1;
+      const bh = maxY - minY + 1;
+      if (bw > maxDim || bh > maxDim) continue;
+      const aspect = bw / bh;
+      const extent = area / (bw * bh);
+      if (aspect >= 0.55 && aspect <= 1.75 && extent >= 0.50) {
+        candidates.push({ x: sumX / area, y: sumY / area, bw, bh, area });
+      }
+    }
+  }
+
+  const targets = [
+    { x: 0, y: 0 },
+    { x: w, y: 0 },
+    { x: w, y: h },
+    { x: 0, y: h }
+  ];
+
+  const partial = [null, null, null, null];
+  const used = new Set();
+  let foundCount = 0;
+
+  for (let q = 0; q < 4; q++) {
+    const t = targets[q];
+    let bestIdx = -1;
+    let bestScore = Infinity;
+    for (let i = 0; i < candidates.length; i++) {
+      if (used.has(i)) continue;
+      const c = candidates[i];
+      const dx = (c.x - t.x) / w;
+      const dy = (c.y - t.y) / h;
+      if (Math.abs(dx) > 0.45 || Math.abs(dy) > 0.45) continue;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < bestScore) {
+        bestScore = distSq;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx !== -1) {
+      used.add(bestIdx);
+      const c = candidates[bestIdx];
+      partial[q] = { x: c.x / w, y: c.y / h, bw: c.bw / w, bh: c.bh / h };
+      foundCount++;
+    }
+  }
+
+  let found = false;
+  let corners = null;
+  if (foundCount === 4) {
+    const pxPts = partial.map((p) => ({ x: p.x * w, y: p.y * h }));
+    if (quadArea(pxPts) >= imgArea * 0.25) {
+      found = true;
+      corners = partial.map((p) => ({ x: p.x, y: p.y }));
+    }
+  }
+
+  return { found, foundCount, corners, partialCorners: partial };
+}
+
+// ============================================================================
+// 3. BIẾN ĐỔI PHỐI CẢNH PROJECTIVE HOMOGRAPHY (3x3) & BILINEAR WARP
+// ============================================================================
+
+/**
+ * Giải ma trận Homography 3x3 ánh xạ từ 4 điểm nguồn srcPts -> 4 điểm đích dstPts
+ * bằng khử Gauss có chọn phần tử trụ (Gaussian Elimination with partial pivoting).
+ */
+export function solveHomography(srcPts, dstPts) {
+  const A = Array.from({ length: 8 }, () => new Float64Array(9));
+
+  for (let i = 0; i < 4; i++) {
+    const sx = srcPts[i].x;
+    const sy = srcPts[i].y;
+    const dx = dstPts[i].x;
+    const dy = dstPts[i].y;
+
+    const r1 = A[i * 2];
+    r1[0] = sx; r1[1] = sy; r1[2] = 1;
+    r1[3] = 0;  r1[4] = 0;  r1[5] = 0;
+    r1[6] = -dx * sx; r1[7] = -dx * sy; r1[8] = dx;
+
+    const r2 = A[i * 2 + 1];
+    r2[0] = 0;  r2[1] = 0;  r2[2] = 0;
+    r2[3] = sx; r2[4] = sy; r2[5] = 1;
+    r2[6] = -dy * sx; r2[7] = -dy * sy; r2[8] = dy;
+  }
+
+  for (let col = 0; col < 8; col++) {
+    let pivotRow = col;
+    let maxVal = Math.abs(A[col][col]);
+    for (let r = col + 1; r < 8; r++) {
+      const v = Math.abs(A[r][col]);
+      if (v > maxVal) {
+        maxVal = v;
+        pivotRow = r;
+      }
+    }
+    if (maxVal < 1e-12) return null;
+    if (pivotRow !== col) {
+      const tmp = A[col];
+      A[col] = A[pivotRow];
+      A[pivotRow] = tmp;
+    }
+
+    const pivot = A[col][col];
+    for (let c = col; c <= 8; c++) A[col][c] /= pivot;
+
+    for (let r = 0; r < 8; r++) {
+      if (r === col) continue;
+      const factor = A[r][col];
+      if (factor === 0) continue;
+      for (let c = col; c <= 8; c++) {
+        A[r][c] -= factor * A[col][c];
+      }
+    }
+  }
+
+  return new Float64Array([
+    A[0][8], A[1][8], A[2][8],
+    A[3][8], A[4][8], A[5][8],
+    A[6][8], A[7][8], 1.0
+  ]);
+}
+
+function warpPerspectiveCanvas(srcImageData, srcCorners, dstW = WARPED_WIDTH, dstH = WARPED_HEIGHT) {
+  const dstCorners = [
+    { x: 0, y: 0 },
+    { x: dstW - 1, y: 0 },
+    { x: dstW - 1, y: dstH - 1 },
+    { x: 0, y: dstH - 1 }
+  ];
+
+  // Ánh xạ ngược từ tọa độ đích (dst) -> tọa độ nguồn (src) để lấy mẫu Bilinear không bị lỗ pixel
+  const H = solveHomography(dstCorners, srcCorners);
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = dstW;
+  outCanvas.height = dstH;
+  const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
+
+  if (!H) {
+    // Fallback vẽ kéo giãn nếu ma trận suy biến
+    const tmp = document.createElement('canvas');
+    tmp.width = srcImageData.width;
+    tmp.height = srcImageData.height;
+    tmp.getContext('2d').putImageData(srcImageData, 0, 0);
+    outCtx.drawImage(tmp, 0, 0, dstW, dstH);
+    return outCanvas;
+  }
+
+  const outData = outCtx.createImageData(dstW, dstH);
+  const dst = outData.data;
+  const src = srcImageData.data;
+  const sw = srcImageData.width;
+  const sh = srcImageData.height;
+  const maxSx = sw - 2;
+  const maxSy = sh - 2;
+
+  const h0 = H[0], h1 = H[1], h2 = H[2];
+  const h3 = H[3], h4 = H[4], h5 = H[5];
+  const h6 = H[6], h7 = H[7], h8 = H[8];
+
+  for (let y = 0; y < dstH; y++) {
+    let nx = h1 * y + h2;
+    let ny = h4 * y + h5;
+    let nw = h7 * y + h8;
+    let dIdx = y * dstW * 4;
+
+    for (let x = 0; x < dstW; x++, dIdx += 4) {
+      const invW = 1 / nw;
+      const sx = nx * invW;
+      const sy = ny * invW;
+
+      nx += h0;
+      ny += h3;
+      nw += h6;
+
+      if (sx < 0 || sy < 0 || sx > maxSx || sy > maxSy) {
+        dst[dIdx] = 255;
+        dst[dIdx + 1] = 255;
+        dst[dIdx + 2] = 255;
+        dst[dIdx + 3] = 255;
         continue;
       }
 
-      const rect = cv.boundingRect(cnt);
-      const aspect = rect.width / Math.max(1, rect.height);
-      const extent = area / Math.max(1, rect.width * rect.height);
+      const x0 = sx | 0;
+      const y0 = sy | 0;
+      const fx = sx - x0;
+      const fy = sy - y0;
+      const fx1 = 1 - fx;
+      const fy1 = 1 - fy;
 
-      if (aspect >= 0.65 && aspect <= 1.45 && extent >= 0.62) {
-        const cx = rect.x + rect.width / 2;
-        const cy = rect.y + rect.height / 2;
-        const inLeft = cx < w * 0.35;
-        const inRight = cx > w * 0.65;
-        const inTop = cy < h * 0.35;
-        const inBottom = cy > h * 0.65;
+      const w00 = fx1 * fy1;
+      const w10 = fx * fy1;
+      const w01 = fx1 * fy;
+      const w11 = fx * fy;
 
-        if ((inLeft || inRight) && (inTop || inBottom)) {
-          candidates.push({
-            x: cx,
-            y: cy,
-            area,
-            extent,
-            quadrant: `${inTop ? 'T' : 'B'}${inLeft ? 'L' : 'R'}`
-          });
-        }
-      }
-      cnt.delete();
+      const p00 = (y0 * sw + x0) * 4;
+      const p10 = p00 + 4;
+      const p01 = p00 + sw * 4;
+      const p11 = p01 + 4;
+
+      dst[dIdx]     = (src[p00]     * w00 + src[p10]     * w10 + src[p01]     * w01 + src[p11]     * w11) | 0;
+      dst[dIdx + 1] = (src[p00 + 1] * w00 + src[p10 + 1] * w10 + src[p01 + 1] * w01 + src[p11 + 1] * w11) | 0;
+      dst[dIdx + 2] = (src[p00 + 2] * w00 + src[p10 + 2] * w10 + src[p01 + 2] * w01 + src[p11 + 2] * w11) | 0;
+      dst[dIdx + 3] = 255;
     }
-
-    const targetCorner = {
-      TL: { x: 0, y: 0 },
-      TR: { x: w, y: 0 },
-      BR: { x: w, y: h },
-      BL: { x: 0, y: h }
-    };
-
-    const picked = {};
-    for (const q of ['TL', 'TR', 'BR', 'BL']) {
-      const list = candidates.filter((c) => c.quadrant === q);
-      if (list.length === 0) continue;
-      list.sort((a, b) => {
-        const distA = Math.hypot(a.x - targetCorner[q].x, a.y - targetCorner[q].y);
-        const distB = Math.hypot(b.x - targetCorner[q].x, b.y - targetCorner[q].y);
-        return distA / (0.6 + a.extent) - distB / (0.6 + b.extent);
-      });
-      picked[q] = list[0];
-    }
-
-    if (picked.TL && picked.TR && picked.BR && picked.BL) {
-      const ordered = orderQuadPoints([picked.TL, picked.TR, picked.BR, picked.BL]);
-      const topW = Math.hypot(ordered[1].x - ordered[0].x, ordered[1].y - ordered[0].y);
-      const botW = Math.hypot(ordered[2].x - ordered[3].x, ordered[2].y - ordered[3].y);
-      const leftH = Math.hypot(ordered[3].x - ordered[0].x, ordered[3].y - ordered[0].y);
-      const rightH = Math.hypot(ordered[2].x - ordered[1].x, ordered[2].y - ordered[1].y);
-
-      const estArea = ((topW + botW) / 2) * ((leftH + rightH) / 2);
-      if (estArea >= imgArea * 0.22) {
-        return {
-          found: true,
-          corners: ordered.map((p) => ({ x: p.x, y: p.y })),
-          candidatesCount: candidates.length
-        };
-      }
-    }
-
-    return { found: false, corners: null, candidatesCount: candidates.length };
-  } finally {
-    gray.delete();
-    blurred.delete();
-    thresh.delete();
-    contours.delete();
-    hierarchy.delete();
   }
+
+  outCtx.putImageData(outData, 0, 0);
+  return outCanvas;
 }
 
-function warpToStandardSheet(srcMat, corners) {
-  const cv = window.cv;
-  const srcTri = cv.matFromArray(4, 1, cv.CV_32FC2, [
-    corners[0].x, corners[0].y,
-    corners[1].x, corners[1].y,
-    corners[2].x, corners[2].y,
-    corners[3].x, corners[3].y
-  ]);
-  const dstTri = cv.matFromArray(4, 1, cv.CV_32FC2, [
-    0, 0,
-    WARPED_WIDTH, 0,
-    WARPED_WIDTH, WARPED_HEIGHT,
-    0, WARPED_HEIGHT
-  ]);
-
-  const M = cv.getPerspectiveTransform(srcTri, dstTri);
-  const warped = new cv.Mat();
-  cv.warpPerspective(
-    srcMat,
-    warped,
-    M,
-    new cv.Size(WARPED_WIDTH, WARPED_HEIGHT),
-    cv.INTER_LINEAR,
-    cv.BORDER_CONSTANT,
-    new cv.Scalar(255, 255, 255, 255)
-  );
-
-  srcTri.delete();
-  dstTri.delete();
-  M.delete();
-  return warped;
+function rotateCanvas180(srcCanvas) {
+  const out = document.createElement('canvas');
+  out.width = srcCanvas.width;
+  out.height = srcCanvas.height;
+  const ctx = out.getContext('2d', { willReadFrequently: true });
+  ctx.translate(out.width, out.height);
+  ctx.rotate(Math.PI);
+  ctx.drawImage(srcCanvas, 0, 0);
+  return out;
 }
 
-function computeOrientationScore(binaryInvMat, template) {
-  const cv = window.cv;
-  const sbd = template.sections.sbd;
-  const code = template.sections.examCode;
-  if (!sbd || !code) return 0;
-
-  const sampleRegionDensity = (x0, y0, x1, y1) => {
-    const rx = Math.max(0, Math.min(WARPED_WIDTH - 2, Math.round(x0 * WARPED_WIDTH)));
-    const ry = Math.max(0, Math.min(WARPED_HEIGHT - 2, Math.round(y0 * WARPED_HEIGHT)));
-    const rw = Math.max(2, Math.min(WARPED_WIDTH - rx, Math.round((x1 - x0) * WARPED_WIDTH)));
-    const rh = Math.max(2, Math.min(WARPED_HEIGHT - ry, Math.round((y1 - y0) * WARPED_HEIGHT)));
-    const roi = binaryInvMat.roi(new cv.Rect(rx, ry, rw, rh));
-    const nonZero = cv.countNonZero(roi);
-    roi.delete();
-    return nonZero / (rw * rh);
-  };
-
-  const sbdDensity = sampleRegionDensity(
-    Math.max(0, sbd.xStart - 0.02),
-    Math.max(0, sbd.yStart - 0.02),
-    Math.min(1, code.xEnd + 0.02),
-    Math.min(1, code.yEnd + 0.02)
-  );
-  const headerEmptyScore = 1 - sampleRegionDensity(0.08, 0.04, 0.55, 0.10);
-
-  const p1Blocks = template.sections.part1?.blocks || [];
-  let p1Density = 0;
-  if (p1Blocks.length > 0) {
-    const minX = Math.min(...p1Blocks.map((b) => b.xStart));
-    const maxX = Math.max(...p1Blocks.map((b) => b.xEnd));
-    const minY = Math.min(...p1Blocks.map((b) => b.yStart));
-    const maxY = Math.max(...p1Blocks.map((b) => b.yEnd));
-    p1Density = sampleRegionDensity(minX, minY, maxX, maxY);
-  }
-
-  return sbdDensity * 1.6 + p1Density * 1.0 + headerEmptyScore * 0.25;
-}
-
-function buildBinaryInv(rgbaMat) {
-  const cv = window.cv;
-  const gray = new cv.Mat();
-  const blurred = new cv.Mat();
-  const binInv = new cv.Mat();
-
-  cv.cvtColor(rgbaMat, gray, cv.COLOR_RGBA2GRAY);
-  cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0);
-  cv.adaptiveThreshold(blurred, binInv, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 25, 12);
-
-  gray.delete();
-  blurred.delete();
-  return binInv;
-}
-
-function rectifyAndOrientSheet(srcMat, template) {
-  const cv = window.cv;
-  let working = srcMat.clone();
-  let rotatedDegrees = 0;
-
-  if (working.cols > working.rows) {
-    const rotated = new cv.Mat();
-    cv.rotate(working, rotated, cv.ROTATE_90_CLOCKWISE);
-    working.delete();
-    working = rotated;
-    rotatedDegrees = 90;
-  }
-
-  const detection = detectFiducialCorners(working);
-  let warped = null;
-  let usedFallbackFullFrame = false;
-
-  if (detection.found && detection.corners) {
-    const [tl, tr, br, bl] = detection.corners;
-    const widthEst = (Math.hypot(tr.x - tl.x, tr.y - tl.y) + Math.hypot(br.x - bl.x, br.y - bl.y)) / 2;
-    const heightEst = (Math.hypot(bl.x - tl.x, bl.y - tl.y) + Math.hypot(br.x - tr.x, br.y - tr.y)) / 2;
-
-    if (widthEst > heightEst * 1.1) {
-      warped = warpToStandardSheet(working, [bl, tl, tr, br]);
-      rotatedDegrees = (rotatedDegrees + 90) % 360;
-    } else {
-      warped = warpToStandardSheet(working, detection.corners);
+function computeRegionDarkness(bin, w, h, x0Norm, y0Norm, x1Norm, y1Norm) {
+  const x0 = Math.max(0, Math.floor(x0Norm * w));
+  const y0 = Math.max(0, Math.floor(y0Norm * h));
+  const x1 = Math.min(w - 1, Math.ceil(x1Norm * w));
+  const y1 = Math.min(h - 1, Math.ceil(y1Norm * h));
+  let dark = 0;
+  let total = 0;
+  for (let y = y0; y <= y1; y += 2) {
+    const row = y * w;
+    for (let x = x0; x <= x1; x += 2) {
+      if (bin[row + x]) dark++;
+      total++;
     }
-  } else {
-    usedFallbackFullFrame = true;
-    warped = new cv.Mat();
-    cv.resize(working, warped, new cv.Size(WARPED_WIDTH, WARPED_HEIGHT), 0, 0, cv.INTER_LINEAR);
   }
+  return total > 0 ? dark / total : 0;
+}
 
-  working.delete();
+function autoOrientWarpedCanvas(warpedCanvas) {
+  const ctx = warpedCanvas.getContext('2d', { willReadFrequently: true });
+  const imgData = ctx.getImageData(0, 0, warpedCanvas.width, warpedCanvas.height);
+  const gray = rgbaToGray(imgData.data, warpedCanvas.width, warpedCanvas.height);
+  const bin = adaptiveThresholdBinary(gray, warpedCanvas.width, warpedCanvas.height, 20, 0.85, 14, 175);
 
-  const bin0 = buildBinaryInv(warped);
-  const score0 = computeOrientationScore(bin0, template);
+  // Vùng SBD + Mã đề thường nằm ở góc trên-phải (x: 0.62..0.95, y: 0.06..0.32)
+  // Nếu ảnh chụp ngược 180°, vùng mật độ ô lưới dày sẽ rơi vào góc dưới-trái (x: 0.05..0.38, y: 0.68..0.94)
+  const topRightDensity = computeRegionDarkness(bin, warpedCanvas.width, warpedCanvas.height, 0.62, 0.06, 0.95, 0.32);
+  const topLeftDensity = computeRegionDarkness(bin, warpedCanvas.width, warpedCanvas.height, 0.05, 0.06, 0.38, 0.32);
+  const bottomLeftDensity = computeRegionDarkness(bin, warpedCanvas.width, warpedCanvas.height, 0.05, 0.68, 0.38, 0.94);
 
-  const warped180 = new cv.Mat();
-  cv.rotate(warped, warped180, cv.ROTATE_180);
-  const bin180 = buildBinaryInv(warped180);
-  const score180 = computeOrientationScore(bin180, template);
-
-  let finalWarped = warped;
-  let finalBin = bin0;
-
-  if (score180 > score0 * 1.08) {
-    warped.delete();
-    bin0.delete();
-    finalWarped = warped180;
-    finalBin = bin180;
-    rotatedDegrees = (rotatedDegrees + 180) % 360;
-  } else {
-    warped180.delete();
-    bin180.delete();
+  if (bottomLeftDensity > topRightDensity * 1.45 && topRightDensity < 0.045 && topLeftDensity < 0.045) {
+    return { canvas: rotateCanvas180(warpedCanvas), rotationApplied: 180 };
   }
-
-  return {
-    warpedMat: finalWarped,
-    binaryInvMat: finalBin,
-    fiducialsFound: !usedFallbackFullFrame,
-    rotatedDegrees
-  };
+  return { canvas: warpedCanvas, rotationApplied: 0 };
 }
 
 // ============================================================================
-// 2. ĐỌC FILL RATIO & TRÍCH XUẤT ĐÁP ÁN
+// 4. ĐỌC TỶ LỆ PIXEL ĐEN (FILL RATIO) TỪNG Ô TRÒN & PHÂN LOẠI THÔNG MINH
 // ============================================================================
 
-function measureBubbleFillRatio(binaryInvMat, xNorm, yNorm, rNorm) {
-  const cv = window.cv;
-  const cx = Math.round(xNorm * WARPED_WIDTH);
-  const cy = Math.round(yNorm * WARPED_HEIGHT);
-  const radius = Math.max(4, Math.round(rNorm * WARPED_WIDTH * 0.78));
+function measureBubbleFill(bin, w, h, cx, cy, r) {
+  const rInner = Math.max(3, r * 0.78);
+  const rSq = rInner * rInner;
+  const x0 = Math.max(0, Math.floor(cx - rInner));
+  const x1 = Math.min(w - 1, Math.ceil(cx + rInner));
+  const y0 = Math.max(0, Math.floor(cy - rInner));
+  const y1 = Math.min(h - 1, Math.ceil(cy + rInner));
 
-  const x0 = Math.max(0, cx - radius);
-  const y0 = Math.max(0, cy - radius);
-  const x1 = Math.min(WARPED_WIDTH, cx + radius + 1);
-  const y1 = Math.min(WARPED_HEIGHT, cy + radius + 1);
-  const rw = x1 - x0;
-  const rh = y1 - y0;
-  if (rw <= 2 || rh <= 2) return 0;
-
-  const roi = binaryInvMat.roi(new cv.Rect(x0, y0, rw, rh));
-  const mask = cv.Mat.zeros(rh, rw, cv.CV_8UC1);
-  const masked = new cv.Mat();
-
-  cv.circle(mask, new cv.Point(cx - x0, cy - y0), radius, new cv.Scalar(255), -1);
-  cv.bitwise_and(roi, roi, masked, mask);
-
-  const filledPixels = cv.countNonZero(masked);
-  const totalPixels = Math.max(1, cv.countNonZero(mask));
-
-  roi.delete();
-  mask.delete();
-  masked.delete();
-
-  return Number((filledPixels / totalPixels).toFixed(4));
+  let dark = 0;
+  let total = 0;
+  for (let y = y0; y <= y1; y++) {
+    const dy = y - cy;
+    const dySq = dy * dy;
+    const row = y * w;
+    for (let x = x0; x <= x1; x++) {
+      const dx = x - cx;
+      if (dx * dx + dySq <= rSq) {
+        if (bin[row + x]) dark++;
+        total++;
+      }
+    }
+  }
+  return total > 0 ? dark / total : 0;
 }
 
-function classifyBubbleGroup(items) {
-  if (!items || items.length === 0) {
-    return { status: 'BLANK', value: '', top1: null, top2: null };
+function classifyBubbleGroup(groupBubbles) {
+  if (!groupBubbles || groupBubbles.length === 0) {
+    return { status: 'blank', selected: null, topFill: 0, secondFill: 0 };
   }
-  const sorted = [...items].sort((a, b) => b.fillRatio - a.fillRatio);
-  const top1 = sorted[0];
-  const top2 = sorted[1] || { fillRatio: 0, value: '' };
+  const sorted = [...groupBubbles].sort((a, b) => b.fillRatio - a.fillRatio);
+  const top = sorted[0];
+  const second = sorted[1] || { fillRatio: 0 };
 
-  if (top1.fillRatio < OMR_THRESHOLDS.BLANK_MAX) {
-    return { status: 'BLANK', value: '', top1, top2 };
+  if (top.fillRatio < OMR_THRESHOLDS.BLANK_MAX) {
+    return { status: 'blank', selected: null, topFill: top.fillRatio, secondFill: second.fillRatio };
   }
   if (
-    top2.fillRatio >= OMR_THRESHOLDS.BLANK_MAX &&
-    (top1.fillRatio - top2.fillRatio) < OMR_THRESHOLDS.DOUBLE_DIFF_MAX
+    second.fillRatio >= OMR_THRESHOLDS.BLANK_MAX &&
+    top.fillRatio - second.fillRatio < OMR_THRESHOLDS.DOUBLE_DIFF_MAX
   ) {
-    return { status: 'DOUBLE', value: '', top1, top2 };
+    return { status: 'double', selected: null, topFill: top.fillRatio, secondFill: second.fillRatio, candidates: [top, second] };
   }
-  return { status: 'OK', value: top1.value, top1, top2 };
+  return { status: 'marked', selected: top, topFill: top.fillRatio, secondFill: second.fillRatio };
 }
 
-function extractAnswersFromWarped(binaryInvMat, template, calibrationOverride = null) {
-  const layout = generateBubbleCoordinates(template, calibrationOverride);
+function readDigitsSection(bubbles, colsCount) {
+  const digits = [];
+  const warnings = [];
+  const byCol = new Map();
+  for (const b of bubbles) {
+    if (!byCol.has(b.subItem)) byCol.set(b.subItem, []);
+    byCol.get(b.subItem).push(b);
+  }
+  for (let c = 0; c < colsCount; c++) {
+    const cls = classifyBubbleGroup(byCol.get(c) || []);
+    if (cls.status === 'marked') {
+      digits.push(cls.selected.value);
+    } else if (cls.status === 'double') {
+      digits.push('?');
+      warnings.push(`Cột ${c + 1} bị tô đúp`);
+    } else {
+      digits.push('');
+    }
+  }
+  return { value: digits.join(''), warnings };
+}
 
-  const measuredBubbles = layout.bubbles.map((b) => ({
-    ...b,
-    fillRatio: measureBubbleFillRatio(binaryInvMat, b.x, b.y, b.r)
-  }));
+function readBubblesFromWarpedCanvas(warpedCanvas, template, calibrationOverride = null) {
+  const w = warpedCanvas.width;
+  const h = warpedCanvas.height;
+  const ctx = warpedCanvas.getContext('2d', { willReadFrequently: true });
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const gray = rgbaToGray(imgData.data, w, h);
+  const bin = adaptiveThresholdBinary(gray, w, h, 22, 0.85, 13, 178);
+
+  const coordData = generateBubbleCoordinates(template, calibrationOverride);
+  const measuredBubbles = coordData.bubbles.map((b) => {
+    const cx = b.x * w;
+    const cy = b.y * h;
+    const r = b.r * w;
+    const fillRatio = measureBubbleFill(bin, w, h, cx, cy, r);
+    return { ...b, cx, cy, rPx: r, fillRatio };
+  });
 
   const bySec = {};
   for (const b of measuredBubbles) {
@@ -531,475 +670,500 @@ function extractAnswersFromWarped(binaryInvMat, template, calibrationOverride = 
   }
 
   const issues = [];
-  const doubleFlags = { part1: {}, part2: {}, part3: {} };
+  const questionStatuses = { part1: {}, part2: {}, part3: {} };
+  const answers = { part1: {}, part2: {}, part3: {} };
 
-  const sbdCols = template.sections.sbd?.cols || 6;
-  let sbdDigits = '';
-  let sbdHasIssue = false;
-  for (let col = 0; col < sbdCols; col++) {
-    const colBubbles = (bySec.sbd || []).filter((b) => b.subItem === col);
-    const res = classifyBubbleGroup(colBubbles);
-    if (res.status === 'OK') sbdDigits += res.value;
-    else if (res.status === 'DOUBLE') {
-      sbdDigits += '?';
-      sbdHasIssue = true;
+  // SBD & Mã đề
+  const sbdCols = template.sections?.sbd?.cols || 6;
+  const sbdRead = readDigitsSection(bySec.sbd || [], sbdCols);
+  const sbd = sbdRead.value.replace(/\?/g, '');
+  if (sbdRead.warnings.length) issues.push(`SBD có ô tô đúp (${sbdRead.warnings.join(', ')})`);
+
+  const codeCols = template.sections?.examCode?.cols || 3;
+  const codeRead = readDigitsSection(bySec.examCode || [], codeCols);
+  const examCode = codeRead.value.replace(/\?/g, '');
+  if (codeRead.warnings.length) issues.push(`Mã đề có ô tô đúp (${codeRead.warnings.join(', ')})`);
+
+  // Phần I (MCQ)
+  const p1ByQ = new Map();
+  for (const b of bySec.part1 || []) {
+    if (!p1ByQ.has(b.question)) p1ByQ.set(b.question, []);
+    p1ByQ.get(b.question).push(b);
+  }
+  for (const [q, group] of p1ByQ.entries()) {
+    const cls = classifyBubbleGroup(group);
+    questionStatuses.part1[q] = cls.status;
+    if (cls.status === 'marked') {
+      answers.part1[q] = cls.selected.value;
+    } else if (cls.status === 'double') {
+      answers.part1[q] = '';
+      issues.push(`P.I Câu ${q} tô đúp/mờ`);
     } else {
-      sbdDigits += '0';
-    }
-  }
-  if (sbdHasIssue) issues.push('Số báo danh có cột bị tô đúp.');
-
-  const codeCols = template.sections.examCode?.cols || 3;
-  let examCode = '';
-  let codeHasIssue = false;
-  for (let col = 0; col < codeCols; col++) {
-    const colBubbles = (bySec.examCode || []).filter((b) => b.subItem === col);
-    const res = classifyBubbleGroup(colBubbles);
-    if (res.status === 'OK') examCode += res.value;
-    else {
-      codeHasIssue = true;
-      examCode += res.status === 'DOUBLE' ? '?' : '';
-    }
-  }
-  if (codeHasIssue) issues.push('Mã đề bị tô đúp hoặc bỏ trống cột.');
-
-  const part1 = {};
-  const p1Total = template.sections.part1?.totalQuestions || 0;
-  for (let q = 1; q <= p1Total; q++) {
-    const rowBubbles = (bySec.part1 || []).filter((b) => b.question === q);
-    const res = classifyBubbleGroup(rowBubbles);
-    part1[q] = res.value;
-    if (res.status === 'DOUBLE') {
-      doubleFlags.part1[q] = true;
-      issues.push(`Phần I - Câu ${q}: Tô đúp hoặc mờ.`);
+      answers.part1[q] = '';
     }
   }
 
-  const part2 = {};
-  const p2Total = template.sections.part2?.totalQuestions || 0;
-  const subs = template.sections.part2?.subItems || ['a', 'b', 'c', 'd'];
-  for (let q = 1; q <= p2Total; q++) {
-    part2[q] = {};
-    for (const sub of subs) {
-      const pair = (bySec.part2 || []).filter((b) => b.question === q && b.subItem === sub);
-      const res = classifyBubbleGroup(pair);
-      part2[q][sub] = res.value;
-      if (res.status === 'DOUBLE') {
-        doubleFlags.part2[`${q}_${sub}`] = true;
-        issues.push(`Phần II - Câu ${q}${sub}: Tô đúp Đúng & Sai.`);
-      }
+  // Phần II (Đúng/Sai)
+  const p2ByQSub = new Map();
+  for (const b of bySec.part2 || []) {
+    const k = `${b.question}_${b.subItem}`;
+    if (!p2ByQSub.has(k)) p2ByQSub.set(k, { q: b.question, sub: b.subItem, list: [] });
+    p2ByQSub.get(k).list.push(b);
+  }
+  for (const { q, sub, list } of p2ByQSub.values()) {
+    if (!answers.part2[q]) answers.part2[q] = { a: '', b: '', c: '', d: '' };
+    if (!questionStatuses.part2[q]) questionStatuses.part2[q] = {};
+    const cls = classifyBubbleGroup(list);
+    questionStatuses.part2[q][sub] = cls.status;
+    if (cls.status === 'marked') {
+      answers.part2[q][sub] = cls.selected.value;
+    } else if (cls.status === 'double') {
+      answers.part2[q][sub] = '';
+      issues.push(`P.II Câu ${q}${sub} tô đúp`);
+    } else {
+      answers.part2[q][sub] = '';
     }
   }
 
-  const part3 = {};
-  const part3Cols = {};
-  const p3Total = template.sections.part3?.totalQuestions || 0;
-  const colsPerQ = template.sections.part3?.colsPerQuestion || 4;
-  for (let q = 1; q <= p3Total; q++) {
-    const colValues = [];
-    let qDouble = false;
-    for (let col = 0; col < colsPerQ; col++) {
-      const colBubbles = (bySec.part3 || []).filter((b) => b.question === q && b.subItem === col);
-      const res = classifyBubbleGroup(colBubbles);
-      if (res.status === 'DOUBLE') {
-        qDouble = true;
-        colValues.push('');
-      } else {
-        colValues.push(res.value);
-      }
-    }
-    part3Cols[q] = colValues;
-    part3[q] = colValues.join('');
-    if (qDouble) {
-      doubleFlags.part3[q] = true;
-      issues.push(`Phần III - Câu ${q}: Có cột bị tô đúp.`);
-    }
+  // Phần III (Trả lời ngắn)
+  const p3ByQCol = new Map();
+  for (const b of bySec.part3 || []) {
+    if (!p3ByQCol.has(b.question)) p3ByQCol.set(b.question, new Map());
+    const colMap = p3ByQCol.get(b.question);
+    if (!colMap.has(b.subItem)) colMap.set(b.subItem, []);
+    colMap.get(b.subItem).push(b);
   }
-
-  return { sbd: sbdDigits, examCode, answers: { part1, part2, part3 }, part3Cols, doubleFlags, issues };
-}
-
-export async function processSheetImage(sourceEl, template, calibrationOverride = null) {
-  if (!isOpenCVReady()) await loadOpenCV();
-  const cv = window.cv;
-
-  const srcW = sourceEl.naturalWidth || sourceEl.videoWidth || sourceEl.width;
-  const srcH = sourceEl.naturalHeight || sourceEl.videoHeight || sourceEl.height;
-  const maxDim = 1800;
-  const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
-
-  const tempCanvas = document.createElement('canvas');
-  tempCanvas.width = Math.max(1, Math.round(srcW * scale));
-  tempCanvas.height = Math.max(1, Math.round(srcH * scale));
-  tempCanvas.getContext('2d').drawImage(sourceEl, 0, 0, tempCanvas.width, tempCanvas.height);
-
-  const srcMat = cv.imread(tempCanvas);
-  const { warpedMat, binaryInvMat, fiducialsFound, rotatedDegrees } = rectifyAndOrientSheet(srcMat, template);
-  srcMat.delete();
-
-  const extracted = extractAnswersFromWarped(binaryInvMat, template, calibrationOverride);
-  binaryInvMat.delete();
-
-  const outCanvas = document.createElement('canvas');
-  outCanvas.width = WARPED_WIDTH;
-  outCanvas.height = WARPED_HEIGHT;
-  cv.imshow(outCanvas, warpedMat);
-  warpedMat.delete();
-
-  const warpedDataUrl = outCanvas.toDataURL('image/jpeg', 0.85);
-  const issues = [...extracted.issues];
-  if (!fiducialsFound) {
-    issues.unshift('Không nhận diện đủ 4 dấu định vị góc (đã dùng ảnh gốc, hãy kiểm tra kỹ vị trí ô).');
+  const colsPerP3 = template.sections?.part3?.colsPerQuestion || 4;
+  for (const [q, colMap] of p3ByQCol.entries()) {
+    let chars = '';
+    let hasDouble = false;
+    for (let c = 0; c < colsPerP3; c++) {
+      const cls = classifyBubbleGroup(colMap.get(c) || []);
+      if (cls.status === 'marked') chars += cls.selected.value;
+      else if (cls.status === 'double') hasDouble = true;
+    }
+    answers.part3[q] = chars;
+    questionStatuses.part3[q] = hasDouble ? 'double' : chars ? 'marked' : 'blank';
+    if (hasDouble) issues.push(`P.III Câu ${q} có cột tô đúp`);
   }
 
   return {
-    warpedDataUrl,
-    fiducialsFound,
-    rotatedDegrees,
-    sbd: extracted.sbd,
-    examCode: extracted.examCode,
-    answers: extracted.answers,
-    part3Cols: extracted.part3Cols,
-    doubleFlags: extracted.doubleFlags,
-    issues
+    sbd,
+    examCode,
+    answers,
+    questionStatuses,
+    issues,
+    bubbles: measuredBubbles,
+    sectionBoxes: coordData.sectionBoxes
   };
 }
 
-export async function reprocessWarpedImage(imgEl, template, calibrationOverride = null) {
-  if (!isOpenCVReady()) await loadOpenCV();
-  const cv = window.cv;
+// ============================================================================
+// 5. HÀM XỬ LÝ ẢNH CHÍNH & CHẤM LẠI ẢNH ĐÃ CĂN PHẲNG
+// ============================================================================
+
+export async function processSheetImage(sourceElement, template, calibrationOverride = null) {
+  const natW = sourceElement.naturalWidth || sourceElement.videoWidth || sourceElement.width;
+  const natH = sourceElement.naturalHeight || sourceElement.videoHeight || sourceElement.height;
+  if (!natW || !natH) {
+    throw new Error('Không đọc được kích thước ảnh đầu vào.');
+  }
+
+  // Nếu ảnh chụp nằm ngang (landscape), xoay 90° sang dọc trước khi tìm góc
+  const srcCanvas = document.createElement('canvas');
+  let rotationApplied = 0;
+  if (natW > natH * 1.15) {
+    srcCanvas.width = natH;
+    srcCanvas.height = natW;
+    const sCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+    sCtx.translate(srcCanvas.width, 0);
+    sCtx.rotate(Math.PI / 2);
+    sCtx.drawImage(sourceElement, 0, 0);
+    rotationApplied = 90;
+  } else {
+    srcCanvas.width = natW;
+    srcCanvas.height = natH;
+    const sCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+    sCtx.drawImage(sourceElement, 0, 0);
+  }
+
+  // Giảm kích thước tạm về max 900px để tìm 4 ô định vị cực nhanh (~25ms)
+  const maxDetectSide = 900;
+  const detectScale = Math.min(1, maxDetectSide / Math.max(srcCanvas.width, srcCanvas.height));
+  const detCanvas = document.createElement('canvas');
+  detCanvas.width = Math.max(1, Math.round(srcCanvas.width * detectScale));
+  detCanvas.height = Math.max(1, Math.round(srcCanvas.height * detectScale));
+  const detCtx = detCanvas.getContext('2d', { willReadFrequently: true });
+  detCtx.drawImage(srcCanvas, 0, 0, detCanvas.width, detCanvas.height);
+
+  const detImageData = detCtx.getImageData(0, 0, detCanvas.width, detCanvas.height);
+  const detCorners = detectFiducialCornersFromImageData(detImageData);
+
+  let perspectiveFallback = false;
+  let cornersHiRes;
+  if (detCorners) {
+    cornersHiRes = detCorners.map((pt) => ({
+      x: pt.x / detectScale,
+      y: pt.y / detectScale
+    }));
+  } else {
+    perspectiveFallback = true;
+    cornersHiRes = [
+      { x: 0, y: 0 },
+      { x: srcCanvas.width - 1, y: 0 },
+      { x: srcCanvas.width - 1, y: srcCanvas.height - 1 },
+      { x: 0, y: srcCanvas.height - 1 }
+    ];
+  }
+
+  // Giới hạn ảnh nguồn trước khi warp để tránh tốn RAM trên điện thoại 48MP
+  const maxWarpSrc = 1800;
+  let warpSrcCanvas = srcCanvas;
+  let warpCorners = cornersHiRes;
+  if (Math.max(srcCanvas.width, srcCanvas.height) > maxWarpSrc) {
+    const s = maxWarpSrc / Math.max(srcCanvas.width, srcCanvas.height);
+    warpSrcCanvas = document.createElement('canvas');
+    warpSrcCanvas.width = Math.round(srcCanvas.width * s);
+    warpSrcCanvas.height = Math.round(srcCanvas.height * s);
+    warpSrcCanvas.getContext('2d', { willReadFrequently: true }).drawImage(srcCanvas, 0, 0, warpSrcCanvas.width, warpSrcCanvas.height);
+    warpCorners = cornersHiRes.map((pt) => ({ x: pt.x * s, y: pt.y * s }));
+  }
+
+  const warpSrcData = warpSrcCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, warpSrcCanvas.width, warpSrcCanvas.height);
+  let warpedCanvas = warpPerspectiveCanvas(warpSrcData, warpCorners, WARPED_WIDTH, WARPED_HEIGHT);
+
+  const oriented = autoOrientWarpedCanvas(warpedCanvas);
+  warpedCanvas = oriented.canvas;
+  rotationApplied = (rotationApplied + oriented.rotationApplied) % 360;
+
+  const read = readBubblesFromWarpedCanvas(warpedCanvas, template, calibrationOverride);
+  if (perspectiveFallback) {
+    read.issues.unshift('Chưa nhận diện đủ 4 góc định vị — đang chấm theo toàn khung ảnh');
+  }
+
+  return {
+    ...read,
+    warpedDataUrl: warpedCanvas.toDataURL('image/jpeg', 0.88),
+    rotationApplied,
+    rotatedDegrees: rotationApplied,
+    fiducialsFound: !perspectiveFallback,
+    perspectiveFallback
+  };
+}
+
+/**
+ * Cứu bài bị gấp/mất góc bằng 4 điểm kéo thả thủ công (cornersNorm: [TL, TR, BR, BL] trong 0..1)
+ */
+export async function processSheetImageWithManualCorners(sourceElement, cornersNorm, template, calibrationOverride = null) {
+  const natW = sourceElement.naturalWidth || sourceElement.videoWidth || sourceElement.width;
+  const natH = sourceElement.naturalHeight || sourceElement.videoHeight || sourceElement.height;
+  if (!natW || !natH) {
+    throw new Error('Không đọc được kích thước ảnh để căn phẳng thủ công.');
+  }
+
+  const maxWarpSrc = 1800;
+  const scale = Math.min(1, maxWarpSrc / Math.max(natW, natH));
+  const w = Math.max(1, Math.round(natW * scale));
+  const h = Math.max(1, Math.round(natH * scale));
+
+  const srcCanvas = document.createElement('canvas');
+  srcCanvas.width = w;
+  srcCanvas.height = h;
+  const ctx = srcCanvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(sourceElement, 0, 0, w, h);
+
+  const srcData = ctx.getImageData(0, 0, w, h);
+  const srcCorners = cornersNorm.map((pt) => ({
+    x: Math.max(0, Math.min(w - 1, pt.x * w)),
+    y: Math.max(0, Math.min(h - 1, pt.y * h))
+  }));
+
+  let warpedCanvas = warpPerspectiveCanvas(srcData, srcCorners, WARPED_WIDTH, WARPED_HEIGHT);
+  const oriented = autoOrientWarpedCanvas(warpedCanvas);
+  warpedCanvas = oriented.canvas;
+
+  const read = readBubblesFromWarpedCanvas(warpedCanvas, template, calibrationOverride);
+  return {
+    ...read,
+    warpedDataUrl: warpedCanvas.toDataURL('image/jpeg', 0.88),
+    rotationApplied: oriented.rotationApplied,
+    rotatedDegrees: oriented.rotationApplied,
+    fiducialsFound: true,
+    perspectiveFallback: false,
+    manualCropped: true
+  };
+}
+
+export async function reprocessWarpedImage(warpedDataUrl, template, calibrationOverride = null) {
+  const img = await new Promise((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Không thể nạp lại ảnh đã căn phẳng.'));
+    el.src = warpedDataUrl;
+  });
 
   const canvas = document.createElement('canvas');
   canvas.width = WARPED_WIDTH;
   canvas.height = WARPED_HEIGHT;
-  canvas.getContext('2d').drawImage(imgEl, 0, 0, WARPED_WIDTH, WARPED_HEIGHT);
+  canvas.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0, WARPED_WIDTH, WARPED_HEIGHT);
 
-  const mat = cv.imread(canvas);
-  const binInv = buildBinaryInv(mat);
-  mat.delete();
-
-  const extracted = extractAnswersFromWarped(binInv, template, calibrationOverride);
-  binInv.delete();
-  return extracted;
-}
-
-// ============================================================================
-// 3. CAMERA 4-CORNER DETECTION
-// ============================================================================
-
-export function detectCornersOnVideoFrame(videoEl, sampleCanvas) {
-  if (!isOpenCVReady() || !videoEl.videoWidth || !videoEl.videoHeight) {
-    return { found: false, corners: null };
-  }
-  const cv = window.cv;
-  const targetW = 480;
-  const targetH = Math.round((videoEl.videoHeight / videoEl.videoWidth) * targetW);
-  if (sampleCanvas.width !== targetW || sampleCanvas.height !== targetH) {
-    sampleCanvas.width = targetW;
-    sampleCanvas.height = targetH;
-  }
-
-  const ctx = sampleCanvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(videoEl, 0, 0, targetW, targetH);
-
-  const mat = cv.imread(sampleCanvas);
-  const res = detectFiducialCorners(mat);
-  mat.delete();
-
-  if (!res.found || !res.corners) return { found: false, corners: null };
+  const read = readBubblesFromWarpedCanvas(canvas, template, calibrationOverride);
   return {
-    found: true,
-    corners: res.corners.map((p) => ({ x: p.x / targetW, y: p.y / targetH }))
+    ...read,
+    warpedDataUrl
   };
 }
 
-export function maxCornerDrift(cornersA, cornersB) {
-  if (!cornersA || !cornersB || cornersA.length !== 4 || cornersB.length !== 4) return 1;
+// ============================================================================
+// 6. QUÉT CAMERA TRỰC TIẾP (AUTO-CAPTURE)
+// ============================================================================
+
+let camScratchCanvas = null;
+
+export function detectCornersOnVideoFrame(videoEl) {
+  if (!videoEl || videoEl.readyState < 2 || !videoEl.videoWidth || !videoEl.videoHeight) {
+    return { found: false, foundCount: 0, corners: null, partialCorners: [null, null, null, null] };
+  }
+  const maxSide = 400;
+  const scale = Math.min(1, maxSide / Math.max(videoEl.videoWidth, videoEl.videoHeight));
+  const w = Math.max(1, Math.round(videoEl.videoWidth * scale));
+  const h = Math.max(1, Math.round(videoEl.videoHeight * scale));
+
+  if (!camScratchCanvas) camScratchCanvas = document.createElement('canvas');
+  if (camScratchCanvas.width !== w || camScratchCanvas.height !== h) {
+    camScratchCanvas.width = w;
+    camScratchCanvas.height = h;
+  }
+
+  const ctx = camScratchCanvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(videoEl, 0, 0, w, h);
+  const imgData = ctx.getImageData(0, 0, w, h);
+  return detectFiducialCornersPartial(imgData);
+}
+
+export function maxCornerDrift(c1, c2) {
+  if (!c1 || !c2 || c1.length !== 4 || c2.length !== 4) return Infinity;
   let maxD = 0;
   for (let i = 0; i < 4; i++) {
-    const d = Math.hypot(cornersA[i].x - cornersB[i].x, cornersA[i].y - cornersB[i].y);
+    const d = Math.hypot(c1[i].x - c2[i].x, c1[i].y - c2[i].y);
     if (d > maxD) maxD = d;
   }
   return maxD;
 }
 
 // ============================================================================
-// 4. VẼ VÒNG TRÒN KẾT QUẢ, LƯỚI DEBUG GRID & XUẤT PHIẾU TRẢ BÀI CÁ NHÂN
+// 7. VẼ KẾT QUẢ CHẤM TRỰC QUAN, DEBUG GRID, HIT-TEST & PHIẾU TRẢ BÀI CÁ NHÂN
 // ============================================================================
 
-const DEBUG_SECTION_COLORS = {
-  sbd: '#0284c7',
-  examCode: '#7c3aed',
-  part1: '#0d9488',
-  part2: '#d97706',
-  part3: '#e11d48'
-};
-
-export function drawDebugGridLayer(ctx, layout, highlightSection = null) {
-  ctx.save();
-  for (const [sec, box] of Object.entries(layout.sectionBoxes || {})) {
-    const color = DEBUG_SECTION_COLORS[sec] || '#2563eb';
-    const isHl = highlightSection === sec;
-    const x = box.x0 * WARPED_WIDTH;
-    const y = box.y0 * WARPED_HEIGHT;
-    const w = (box.x1 - box.x0) * WARPED_WIDTH;
-    const h = (box.y1 - box.y0) * WARPED_HEIGHT;
-
-    ctx.strokeStyle = color;
-    ctx.lineWidth = isHl ? 3.5 : 2;
-    ctx.setLineDash(isHl ? [] : [8, 5]);
-    ctx.strokeRect(x, y, w, h);
-
-    ctx.setLineDash([]);
-    ctx.fillStyle = color;
-    ctx.font = 'bold 16px sans-serif';
-    ctx.fillText(box.label || sec, x + 4, Math.max(18, y - 6));
-  }
-
-  for (const b of layout.bubbles) {
-    const color = DEBUG_SECTION_COLORS[b.section] || '#0ea5e9';
-    const cx = b.x * WARPED_WIDTH;
-    const cy = b.y * WARPED_HEIGHT;
-    const r = Math.max(5, b.r * WARPED_WIDTH);
-
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = highlightSection === b.section ? 2.2 : 1.4;
-    ctx.stroke();
-
-    ctx.fillStyle = color;
-    ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
-  }
-  ctx.restore();
-}
-
-export function drawGradedOverlay(
-  canvas,
-  imgEl,
-  template,
-  gradedRecord,
-  scoringConfig,
-  answerKey,
-  options = {}
-) {
-  const { showDebugGrid = false, debugCalibration = null, highlightSection = null } = options;
-  const ctx = canvas.getContext('2d');
+export function drawGradedOverlay(canvas, warpedImg, template, omrResult, gradeResult, options = {}) {
+  const { showDebugGrid = false, calibrationOverride = null } = options;
   canvas.width = WARPED_WIDTH;
   canvas.height = WARPED_HEIGHT;
-
+  const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, WARPED_WIDTH, WARPED_HEIGHT);
-  if (imgEl) {
-    ctx.drawImage(imgEl, 0, 0, WARPED_WIDTH, WARPED_HEIGHT);
-  } else {
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, WARPED_WIDTH, WARPED_HEIGHT);
+  if (warpedImg) {
+    ctx.drawImage(warpedImg, 0, 0, WARPED_WIDTH, WARPED_HEIGHT);
   }
 
-  const layout = generateBubbleCoordinates(template, debugCalibration);
-  if (showDebugGrid) drawDebugGridLayer(ctx, layout, highlightSection);
+  const coordData = generateBubbleCoordinates(template, calibrationOverride);
 
-  const answers = gradedRecord.answers || { part1: {}, part2: {}, part3: {} };
-  const doubleFlags = gradedRecord.doubleFlags || { part1: {}, part2: {}, part3: {} };
-  const p1Active = scoringConfig?.part1?.activeCount || 0;
-  const p2Active = scoringConfig?.part2?.activeCount || 0;
-  const p3Active = scoringConfig?.part3?.activeCount || 0;
+  // Chế độ Debug Grid: vẽ khung bao từng vùng + toàn bộ tâm/vòng tròn mẫu phiếu
+  if (showDebugGrid) {
+    ctx.save();
+    for (const [secKey, box] of Object.entries(coordData.sectionBoxes || {})) {
+      const x = box.x0 * WARPED_WIDTH;
+      const y = box.y0 * WARPED_HEIGHT;
+      const bw = (box.x1 - box.x0) * WARPED_WIDTH;
+      const bh = (box.y1 - box.y0) * WARPED_HEIGHT;
+      ctx.strokeStyle = 'rgba(14, 165, 233, 0.9)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([8, 4]);
+      ctx.strokeRect(x, y, bw, bh);
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.9)';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText(secKey.toUpperCase(), x + 4, Math.max(16, y - 4));
+    }
 
-  const drawCircle = (xNorm, yNorm, rNorm, strokeColor, fillRgba, lineWidth = 3.5) => {
-    const cx = xNorm * WARPED_WIDTH;
-    const cy = yNorm * WARPED_HEIGHT;
-    const r = Math.max(9, rNorm * WARPED_WIDTH * 1.15);
+    ctx.strokeStyle = 'rgba(14, 165, 233, 0.55)';
+    ctx.lineWidth = 1.4;
+    for (const b of coordData.bubbles) {
+      ctx.beginPath();
+      ctx.arc(b.x * WARPED_WIDTH, b.y * WARPED_HEIGHT, b.r * WARPED_WIDTH, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
+  if (!omrResult) return;
+
+  const drawCircle = (b, color, lineWidth = 3.2, fill = null) => {
+    const cx = b.x * WARPED_WIDTH;
+    const cy = b.y * WARPED_HEIGHT;
+    const r = b.r * WARPED_WIDTH * 1.12;
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    if (fillRgba) {
-      ctx.fillStyle = fillRgba;
+    if (fill) {
+      ctx.fillStyle = fill;
       ctx.fill();
     }
+    ctx.strokeStyle = color;
     ctx.lineWidth = lineWidth;
-    ctx.strokeStyle = strokeColor;
     ctx.stroke();
     ctx.restore();
   };
 
-  for (const b of layout.bySection.part1 || []) {
-    if (b.question > p1Active) continue;
-    const stu = answers.part1?.[b.question] || '';
-    const key = answerKey?.part1?.[b.question] || '';
-    const isDouble = Boolean(doubleFlags.part1?.[b.question]);
+  // Phần I
+  const p1Details = new Map((gradeResult?.part1?.details || []).map((d) => [d.question, d]));
+  for (const b of coordData.bySection.part1 || []) {
+    const det = p1Details.get(b.question);
+    const status = omrResult.questionStatuses?.part1?.[b.question];
+    const stuVal = omrResult.answers?.part1?.[b.question];
 
-    if (isDouble) {
-      drawCircle(b.x, b.y, b.r, '#f97316', 'rgba(249, 115, 22, 0.16)', 3);
-      if (key && b.value === key) drawCircle(b.x, b.y, b.r * 1.25, '#eab308', null, 3.5);
-      continue;
-    }
-    if (stu && b.value === stu) {
-      if (key && stu === key) drawCircle(b.x, b.y, b.r, '#16a34a', 'rgba(22, 163, 74, 0.25)', 4);
-      else drawCircle(b.x, b.y, b.r, '#dc2626', 'rgba(220, 38, 38, 0.25)', 4);
-    } else if (key && b.value === key && stu !== key) {
-      drawCircle(b.x, b.y, b.r, '#eab308', 'rgba(234, 179, 8, 0.22)', 4);
-    }
-  }
-
-  for (const b of layout.bySection.part2 || []) {
-    if (b.question > p2Active) continue;
-    const stu = answers.part2?.[b.question]?.[b.subItem] || '';
-    const key = answerKey?.part2?.[b.question]?.[b.subItem] || '';
-    const isDouble = Boolean(doubleFlags.part2?.[`${b.question}_${b.subItem}`]);
-
-    if (isDouble) {
-      drawCircle(b.x, b.y, b.r, '#f97316', 'rgba(249, 115, 22, 0.2)', 3);
-      if (key && b.value === key) drawCircle(b.x, b.y, b.r * 1.25, '#eab308', null, 3.5);
-      continue;
-    }
-    if (stu && b.value === stu) {
-      if (key && stu === key) drawCircle(b.x, b.y, b.r, '#16a34a', 'rgba(22, 163, 74, 0.25)', 4);
-      else drawCircle(b.x, b.y, b.r, '#dc2626', 'rgba(220, 38, 38, 0.25)', 4);
-    } else if (key && b.value === key && stu !== key) {
-      drawCircle(b.x, b.y, b.r, '#eab308', 'rgba(234, 179, 8, 0.22)', 4);
+    if (status === 'double' && b.fillRatio >= OMR_THRESHOLDS.BLANK_MAX) {
+      drawCircle(b, '#f59e0b', 3.5, 'rgba(245, 158, 11, 0.25)');
+    } else if (det) {
+      if (stuVal === b.value) {
+        if (det.isCorrect) {
+          drawCircle(b, '#10b981', 3.6, 'rgba(16, 185, 129, 0.22)');
+        } else {
+          drawCircle(b, '#ef4444', 3.6, 'rgba(239, 68, 68, 0.22)');
+        }
+      } else if (!det.isCorrect && det.key === b.value) {
+        drawCircle(b, '#eab308', 3.2, 'rgba(234, 179, 8, 0.18)');
+      }
     }
   }
 
-  const p3DetailsMap = new Map((gradedRecord.part3?.details || []).map((d) => [d.question, d]));
-  const p3Cols = gradedRecord.part3Cols || {};
+  // Phần II
+  const p2Details = new Map((gradeResult?.part2?.details || []).map((d) => [d.question, d]));
+  for (const b of coordData.bySection.part2 || []) {
+    const det = p2Details.get(b.question)?.subDetails?.[b.subItem];
+    const stuVal = omrResult.answers?.part2?.[b.question]?.[b.subItem];
+    const status = omrResult.questionStatuses?.part2?.[b.question]?.[b.subItem];
 
-  for (const b of layout.bySection.part3 || []) {
-    if (b.question > p3Active) continue;
-    const colArr = p3Cols[b.question] || ['', '', '', ''];
-    const stuChar = colArr[b.subItem] || '';
-    const isDouble = Boolean(doubleFlags.part3?.[b.question]);
-    const detail = p3DetailsMap.get(b.question);
-
-    if (stuChar && b.value === stuChar) {
-      if (isDouble) drawCircle(b.x, b.y, b.r, '#f97316', 'rgba(249, 115, 22, 0.25)', 3.5);
-      else if (detail?.isCorrect) drawCircle(b.x, b.y, b.r, '#16a34a', 'rgba(22, 163, 74, 0.25)', 3.5);
-      else drawCircle(b.x, b.y, b.r, '#dc2626', 'rgba(220, 38, 38, 0.25)', 3.5);
+    if (status === 'double') {
+      drawCircle(b, '#f59e0b', 3.0);
+    } else if (det) {
+      if (stuVal === b.value) {
+        drawCircle(b, det.isCorrect ? '#10b981' : '#ef4444', 3.4, det.isCorrect ? 'rgba(16,185,129,0.22)' : 'rgba(239,68,68,0.22)');
+      } else if (!det.isCorrect && det.key === b.value) {
+        drawCircle(b, '#eab308', 3.0, 'rgba(234,179,8,0.18)');
+      }
     }
   }
 
-  const p3Blocks = template.sections.part3?.blocks || [];
-  for (const blk of p3Blocks) {
-    if (blk.question > p3Active) continue;
-    const detail = p3DetailsMap.get(blk.question);
-    if (detail && !detail.isCorrect && detail.key) {
-      const cx = ((blk.xStart + blk.xEnd) / 2) * WARPED_WIDTH;
-      const cy = (blk.yStart - 0.025) * WARPED_HEIGHT;
-      ctx.save();
-      ctx.fillStyle = '#eab308';
-      ctx.fillRect(cx - 42, cy - 16, 84, 24);
-      ctx.fillStyle = '#0f172a';
-      ctx.font = 'bold 16px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(detail.key), cx, cy - 4);
-      ctx.restore();
+  // Phần III
+  const p3Details = new Map((gradeResult?.part3?.details || []).map((d) => [d.question, d]));
+  for (const b of coordData.bySection.part3 || []) {
+    const det = p3Details.get(b.question);
+    const stuStr = String(omrResult.answers?.part3?.[b.question] || '');
+    const charAtCol = stuStr[b.subItem];
+    if (det && charAtCol === b.value) {
+      drawCircle(b, det.isCorrect ? '#10b981' : '#ef4444', 3.2, det.isCorrect ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)');
     }
   }
 }
 
-/**
- * Kết xuất ảnh phiếu trả bài cá nhân (JPEG) có khung tổng kết điểm số rõ ràng ở góc trên cùng:
- * Họ tên, SBD, Mã đề, Điểm từng phần (P.I, P.II, P.III), Tổng điểm
- */
-export function renderGradedSheetToBlob(imgEl, template, gradedRecord, scoringConfig, answerKey) {
-  return new Promise((resolve) => {
-    const offscreen = document.createElement('canvas');
-    drawGradedOverlay(offscreen, imgEl, template, gradedRecord, scoringConfig, answerKey);
-    const ctx = offscreen.getContext('2d');
-
-    const boxX = 20;
-    const boxY = 16;
-    const boxW = 640;
-    const boxH = 122;
-
-    ctx.save();
-    // Khung tổng kết trắng viền xanh thương hiệu, đổ bóng nhẹ
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
-    ctx.strokeStyle = '#0f766e';
-    ctx.lineWidth = 3;
-    if (ctx.roundRect) {
-      ctx.beginPath();
-      ctx.roundRect(boxX, boxY, boxW, boxH, 14);
-      ctx.fill();
-      ctx.stroke();
-    } else {
-      ctx.fillRect(boxX, boxY, boxW, boxH);
-      ctx.strokeRect(boxX, boxY, boxW, boxH);
-    }
-
-    // Dải màu bên phải hiển thị Tổng điểm nổi bật
-    const scoreW = 178;
-    const scoreX = boxX + boxW - scoreW;
-    ctx.fillStyle = '#0f766e';
-    if (ctx.roundRect) {
-      ctx.beginPath();
-      ctx.roundRect(scoreX, boxY, scoreW, boxH, [0, 12, 12, 0]);
-      ctx.fill();
-    } else {
-      ctx.fillRect(scoreX, boxY, scoreW, boxH);
-    }
-
-    // Thông tin thí sinh bên trái
-    const nameText = `${gradedRecord.studentName || 'Chưa rõ tên'}${gradedRecord.className ? ` (${gradedRecord.className})` : ''}`;
-    ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 22px sans-serif';
-    ctx.fillText(nameText.slice(0, 32), boxX + 18, boxY + 34);
-
-    ctx.fillStyle = '#334155';
-    ctx.font = 'bold 17px monospace';
-    ctx.fillText(`SBD: ${gradedRecord.sbd || '---'}   |   Mã đề: ${gradedRecord.examCode || '---'}`, boxX + 18, boxY + 66);
-
-    const p1 = gradedRecord.part1?.score ?? 0;
-    const p2 = gradedRecord.part2?.score ?? 0;
-    const p3 = gradedRecord.part3?.score ?? 0;
-    ctx.fillStyle = '#475569';
-    ctx.font = '600 16px sans-serif';
-    ctx.fillText(`P.I: ${p1}đ   •   P.II: ${p2}đ   •   P.III: ${p3}đ`, boxX + 18, boxY + 100);
-
-    // Tổng điểm bên phải
-    ctx.fillStyle = '#ccfbf1';
-    ctx.font = 'bold 14px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('TỔNG ĐIỂM', scoreX + scoreW / 2, boxY + 32);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 42px sans-serif';
-    ctx.fillText(`${gradedRecord.totalScore}`, scoreX + scoreW / 2, boxY + 82);
-
-    ctx.fillStyle = '#ccfbf1';
-    ctx.font = '600 15px sans-serif';
-    ctx.fillText(`/ ${gradedRecord.maxScore} điểm`, scoreX + scoreW / 2, boxY + 108);
-    ctx.restore();
-
-    offscreen.toBlob((blob) => resolve(blob), 'image/jpeg', 0.9);
-  });
-}
-
-export function hitTestBubble(xNorm, yNorm, template, scoringConfig, calibrationOverride = null) {
-  const layout = generateBubbleCoordinates(template, calibrationOverride);
-  const p1Active = scoringConfig?.part1?.activeCount || 0;
-  const p2Active = scoringConfig?.part2?.activeCount || 0;
-  const p3Active = scoringConfig?.part3?.activeCount || 0;
-
+export function hitTestBubble(normX, normY, template, calibrationOverride = null) {
+  const coordData = generateBubbleCoordinates(template, calibrationOverride);
   let best = null;
   let bestDist = Infinity;
 
-  for (const b of layout.bubbles) {
-    if (b.section === 'sbd' || b.section === 'examCode') continue;
-    if (b.section === 'part1' && b.question > p1Active) continue;
-    if (b.section === 'part2' && b.question > p2Active) continue;
-    if (b.section === 'part3' && b.question > p3Active) continue;
-
-    const dx = (b.x - xNorm) * WARPED_WIDTH;
-    const dy = (b.y - yNorm) * WARPED_HEIGHT;
-    const dist = Math.hypot(dx, dy);
-    const hitRadius = Math.max(18, b.r * WARPED_WIDTH * 1.9);
-
-    if (dist <= hitRadius && dist < bestDist) {
-      bestDist = dist;
+  for (const b of coordData.bubbles) {
+    if (!['part1', 'part2', 'part3'].includes(b.section)) continue;
+    const d = Math.hypot(normX - b.x, normY - b.y);
+    const hitRadius = b.r * 2.1;
+    if (d <= hitRadius && d < bestDist) {
+      bestDist = d;
       best = b;
     }
   }
   return best;
+}
+
+/**
+ * Kết xuất ảnh phiếu đã chấm kèm khung tổng kết điểm số rõ ràng ở góc trên cùng
+ * (Họ tên, SBD, Mã đề, Điểm từng phần, Tổng điểm) để trả bài cá nhân (.zip)
+ */
+export async function renderGradedSheetToBlob(warpedDataUrl, template, omrResult, gradeResult, studentMeta = {}, calibrationOverride = null) {
+  const img = await new Promise((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Không thể tải ảnh để xuất file trả bài.'));
+    el.src = warpedDataUrl;
+  });
+
+  const canvas = document.createElement('canvas');
+  drawGradedOverlay(canvas, img, template, omrResult, gradeResult, {
+    showDebugGrid: false,
+    calibrationOverride
+  });
+
+  const ctx = canvas.getContext('2d');
+  const name = studentMeta.name || 'Chưa khớp tên';
+  const className = studentMeta.className ? ` (${studentMeta.className})` : '';
+  const sbd = studentMeta.sbd || omrResult?.sbd || '---';
+  const examCode = gradeResult?.resolvedExamCode || omrResult?.examCode || '---';
+  const totalScore = gradeResult?.totalScore ?? 0;
+  const maxScore = gradeResult?.maxScore ?? 10;
+
+  const p1 = gradeResult?.part1?.score ?? 0;
+  const p2 = gradeResult?.part2?.score ?? 0;
+  const p3 = gradeResult?.part3?.score ?? 0;
+
+  // Khung tổng kết điểm số sắc nét ở góc trên cùng bên trái
+  ctx.save();
+  const boxX = 20;
+  const boxY = 16;
+  const boxW = 640;
+  const boxH = 122;
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+  ctx.strokeStyle = '#0f766e';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(boxX, boxY, boxW, boxH, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  // Ô tổng điểm nổi bật bên phải khung
+  const scoreBoxW = 172;
+  ctx.fillStyle = '#0f766e';
+  ctx.beginPath();
+  ctx.roundRect(boxX + boxW - scoreBoxW - 10, boxY + 10, scoreBoxW, boxH - 20, 10);
+  ctx.fill();
+
+  ctx.fillStyle = '#ccfbf1';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('TỔNG ĐIỂM', boxX + boxW - scoreBoxW / 2 - 10, boxY + 38);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 38px sans-serif';
+  ctx.fillText(`${totalScore}`, boxX + boxW - scoreBoxW / 2 - 10, boxY + 84);
+
+  ctx.fillStyle = '#99f6e4';
+  ctx.font = '600 13px sans-serif';
+  ctx.fillText(`/ ${maxScore} điểm`, boxX + boxW - scoreBoxW / 2 - 10, boxY + 105);
+
+  // Thông tin thí sinh & điểm từng phần bên trái
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 22px sans-serif';
+  const displayName = `${name}${className}`.slice(0, 32);
+  ctx.fillText(displayName, boxX + 18, boxY + 40);
+
+  ctx.fillStyle = '#334155';
+  ctx.font = '600 16px sans-serif';
+  ctx.fillText(`SBD: ${sbd}   •   Mã đề: ${examCode}`, boxX + 18, boxY + 72);
+
+  ctx.fillStyle = '#0f766e';
+  ctx.font = 'bold 15px sans-serif';
+  const partText = `P.I: ${p1}đ   |   P.II: ${p2}đ   |   P.III: ${p3}đ`;
+  ctx.fillText(partText, boxX + 18, boxY + 104);
+  ctx.restore();
+
+  return await new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.9));
 }

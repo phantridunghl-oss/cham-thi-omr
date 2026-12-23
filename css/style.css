@@ -190,6 +190,28 @@ input[type="number"].no-spinner::-webkit-outer-spin-button {
   touch-action: manipulation;
 }
 
+/* Tối ưu cảm ứng tức thì trên điện thoại (iOS Safari & Android Chrome) */
+button,
+a,
+label,
+[role="button"],
+select,
+input[type="checkbox"],
+input[type="radio"] {
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
 /* Đảm bảo mọi phần tử/modal có lớp .hidden luôn ẩn tuyệt đối và không bao giờ phủ lớp chặn chạm */
 .hidden,
 [hidden] {

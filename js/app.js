@@ -37,6 +37,7 @@ import {
   retryLoadOpenCV,
   isOpenCVReady,
   processSheetImage,
+  processSheetImageWithManualCorners,
   reprocessWarpedImage,
   detectCornersOnVideoFrame,
   maxCornerDrift,
@@ -47,7 +48,8 @@ import {
 
 import { TemplateBuilderController } from './template-builder.js';
 
-export const APP_VERSION = 'v1.4.1';
+export const APP_VERSION = 'v2.1.0';
+export const APP_VERSION_LABEL = 'v2.1.0 (Siêu mượt)';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
 
@@ -59,6 +61,8 @@ const TAB_TITLES = {
 };
 
 const warpedImageCache = new Map();
+const rawImageCache = new Map();
+let activeScoreFilter = 'all';
 let activeResultId = null;
 
 // Debug Grid
@@ -651,7 +655,7 @@ async function handleScanMasterAnswerKey(file) {
 
   const statusEl = document.getElementById('scan-key-status');
   statusEl.classList.remove('hidden');
-  statusEl.textContent = 'Đang nạp OpenCV.js nội bộ và đọc phiếu đáp án mẫu...';
+  statusEl.textContent = 'Đang phân tích phiếu đáp án mẫu bằng lõi Pure JS Canvas 2D...';
 
   try {
     await ensureOpenCVLoaded();
@@ -1200,7 +1204,213 @@ function loadImageElementFromDataUrl(dataUrl) {
   });
 }
 
-async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', speakResult = false) {
+let manualCropState = null;
+
+function drawManualCropCanvas() {
+  if (!manualCropState) return;
+  const canvas = document.getElementById('manual-crop-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const { imgEl, corners, activeIdx } = manualCropState;
+  const W = canvas.width;
+  const H = canvas.height;
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.drawImage(imgEl, 0, 0, W, H);
+
+  // Lớp tối nhẹ xung quanh vùng phiếu
+  ctx.save();
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.beginPath();
+  ctx.moveTo(corners[0].x * W, corners[0].y * H);
+  for (let i = 1; i < 4; i++) ctx.lineTo(corners[i].x * W, corners[i].y * H);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Vẽ lại ảnh sắc nét bên trong vùng 4 góc
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(corners[0].x * W, corners[0].y * H);
+  for (let i = 1; i < 4; i++) ctx.lineTo(corners[i].x * W, corners[i].y * H);
+  ctx.closePath();
+  ctx.clip();
+  ctx.drawImage(imgEl, 0, 0, W, H);
+  ctx.restore();
+
+  // Đường viền xanh lá nối 4 góc
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(corners[0].x * W, corners[0].y * H);
+  for (let i = 1; i < 4; i++) ctx.lineTo(corners[i].x * W, corners[i].y * H);
+  ctx.closePath();
+  ctx.strokeStyle = '#10b981';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  const labels = ['TL', 'TR', 'BR', 'BL'];
+  for (let i = 0; i < 4; i++) {
+    const cx = corners[i].x * W;
+    const cy = corners[i].y * H;
+    const isAct = activeIdx === i;
+    ctx.beginPath();
+    ctx.arc(cx, cy, isAct ? 22 : 18, 0, Math.PI * 2);
+    ctx.fillStyle = isAct ? 'rgba(245, 158, 11, 0.92)' : 'rgba(16, 185, 129, 0.92)';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(labels[i], cx, cy);
+  }
+  ctx.restore();
+}
+
+function openManualCropModal(imgEl, sourceLabel, existingRecordId = null) {
+  const modal = document.getElementById('manual-crop-modal');
+  const canvas = document.getElementById('manual-crop-canvas');
+  const sub = document.getElementById('manual-crop-subtitle');
+  if (!modal || !canvas) return;
+
+  const natW = imgEl.naturalWidth || imgEl.width || 1000;
+  const natH = imgEl.naturalHeight || imgEl.height || 1414;
+  const maxSide = 720;
+  const scale = Math.min(1, maxSide / Math.max(natW, natH));
+  canvas.width = Math.max(200, Math.round(natW * scale));
+  canvas.height = Math.max(200, Math.round(natH * scale));
+
+  manualCropState = {
+    imgEl,
+    sourceLabel,
+    existingRecordId,
+    activeIdx: -1,
+    corners: [
+      { x: 0.08, y: 0.06 },
+      { x: 0.92, y: 0.06 },
+      { x: 0.92, y: 0.94 },
+      { x: 0.08, y: 0.94 }
+    ]
+  };
+
+  if (sub) {
+    sub.textContent = `Ảnh "${sourceLabel}" chưa bắt đủ 4 góc — kéo 4 nút tròn vào 4 ô vuông đen rồi bấm Căn phẳng & Chấm ngay.`;
+  }
+  modal.classList.remove('hidden');
+  drawManualCropCanvas();
+}
+
+function closeManualCropModal() {
+  manualCropState = null;
+  document.getElementById('manual-crop-modal')?.classList.add('hidden');
+}
+
+async function applyManualCropAndGrade() {
+  if (!manualCropState) return;
+  const exam = getActiveExam();
+  if (!exam) return;
+
+  const { imgEl, corners, sourceLabel, existingRecordId } = manualCropState;
+  const tpl = getTemplate(exam.templateId);
+
+  try {
+    const omr = await processSheetImageWithManualCorners(imgEl, corners, tpl);
+    const resultId = existingRecordId || `res_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    warpedImageCache.set(resultId, omr.warpedDataUrl);
+    rawImageCache.set(resultId, imgEl);
+
+    const recordData = {
+      id: resultId,
+      sourceLabel,
+      gradedAt: new Date().toISOString(),
+      fiducialsFound: true,
+      rotatedDegrees: omr.rotatedDegrees || 0,
+      sbd: omr.sbd,
+      examCode: omr.examCode,
+      answers: omr.answers,
+      questionStatuses: omr.questionStatuses,
+      issues: omr.issues || []
+    };
+
+    exam.results = exam.results || [];
+    const idx = exam.results.findIndex((r) => r.id === resultId);
+    if (idx >= 0) {
+      exam.results[idx] = { ...exam.results[idx], ...recordData };
+    } else {
+      exam.results.unshift(recordData);
+    }
+
+    refreshAllDuplicateWarnings(exam);
+    saveState();
+    activeResultId = resultId;
+    closeManualCropModal();
+    renderReviewQueue();
+    renderScoresDashboard();
+    await openResultInViewer(resultId);
+    playBeep(false);
+    showToast('Đã căn phẳng 4 góc thủ công và chấm điểm thành công!');
+  } catch (err) {
+    console.error(err);
+    showToast(`Lỗi căn phẳng thủ công: ${err.message}`);
+  }
+}
+
+function bindManualCropCanvasEvents() {
+  const canvas = document.getElementById('manual-crop-canvas');
+  if (!canvas) return;
+
+  const getNormPoint = (clientX, clientY) => {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: Math.max(0.01, Math.min(0.99, (clientX - rect.left) / Math.max(1, rect.width))),
+      y: Math.max(0.01, Math.min(0.99, (clientY - rect.top) / Math.max(1, rect.height)))
+    };
+  };
+
+  const startDrag = (clientX, clientY) => {
+    if (!manualCropState) return;
+    const pt = getNormPoint(clientX, clientY);
+    let bestIdx = -1;
+    let bestDist = 0.14;
+    manualCropState.corners.forEach((c, i) => {
+      const d = Math.hypot(c.x - pt.x, c.y - pt.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    });
+    manualCropState.activeIdx = bestIdx;
+    drawManualCropCanvas();
+  };
+
+  const moveDrag = (clientX, clientY) => {
+    if (!manualCropState || manualCropState.activeIdx < 0) return;
+    const pt = getNormPoint(clientX, clientY);
+    manualCropState.corners[manualCropState.activeIdx] = pt;
+    drawManualCropCanvas();
+  };
+
+  const endDrag = () => {
+    if (!manualCropState) return;
+    manualCropState.activeIdx = -1;
+    drawManualCropCanvas();
+  };
+
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture?.(e.pointerId);
+    startDrag(e.clientX, e.clientY);
+  });
+  canvas.addEventListener('pointermove', (e) => moveDrag(e.clientX, e.clientY));
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+}
+
+async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', speakResult = false, promptManualOnMiss = false) {
   const exam = getActiveExam();
   if (!exam) return null;
   await ensureOpenCVLoaded();
@@ -1209,6 +1419,16 @@ async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', spea
 
   const resultId = `res_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   warpedImageCache.set(resultId, omr.warpedDataUrl);
+  if (sourceEl instanceof HTMLImageElement) {
+    rawImageCache.set(resultId, sourceEl);
+  }
+
+  // Nếu ảnh tải lên không tự tìm đủ 4 dấu góc -> mở ngay chế độ kéo 4 điểm thủ công (với ảnh đơn)
+  if (omr.perspectiveFallback && promptManualOnMiss && sourceEl instanceof HTMLImageElement) {
+    openManualCropModal(sourceEl, sourceLabel, null);
+    showToast('Chưa tự bắt đủ 4 góc — hãy kéo 4 nút tròn vào 4 góc phiếu.');
+    return null;
+  }
 
   const record = {
     id: resultId,
@@ -1260,7 +1480,7 @@ async function processBatchFiles(fileList) {
     label.textContent = `Đang chấm ${done + 1}/${images.length} bài: ${file.name}`;
     try {
       const imgEl = await loadImageElementFromFile(file);
-      const rec = await gradeSourceElement(imgEl, file.name, false);
+      const rec = await gradeSourceElement(imgEl, file.name, false, images.length === 1);
       if (rec?.needsReview) reviewCount++;
     } catch (err) {
       console.error('Lỗi chấm ảnh:', file.name, err);
@@ -1369,7 +1589,9 @@ function stopCamera() {
   document.getElementById('camera-stability-bar-wrap')?.classList.add('hidden');
 }
 
-function drawCameraViewfinder(overlayCanvas, cornersNorm, stabilityRatio) {
+const CORNER_LABELS_VI = ['Trên-Trái', 'Trên-Phải', 'Dưới-Phải', 'Dưới-Trái'];
+
+function drawCameraViewfinder(overlayCanvas, partialCorners, foundAll, stabilityRatio) {
   const rect = overlayCanvas.getBoundingClientRect();
   const w = Math.max(1, Math.round(rect.width));
   const h = Math.max(1, Math.round(rect.height));
@@ -1381,30 +1603,63 @@ function drawCameraViewfinder(overlayCanvas, cornersNorm, stabilityRatio) {
   ctx.clearRect(0, 0, w, h);
 
   const pad = Math.round(w * 0.08);
-  const len = Math.round(w * 0.09);
-  ctx.strokeStyle = cornersNorm ? '#10b981' : 'rgba(255,255,255,0.8)';
-  ctx.lineWidth = 4;
-  ctx.lineCap = 'round';
-  const drawL = (x, y, dx, dy) => {
-    ctx.beginPath();
-    ctx.moveTo(x, y + dy * len);
-    ctx.lineTo(x, y);
-    ctx.lineTo(x + dx * len, y);
-    ctx.stroke();
-  };
-  drawL(pad, pad, 1, 1);
-  drawL(w - pad, pad, -1, 1);
-  drawL(pad, h - pad, 1, -1);
-  drawL(w - pad, h - pad, -1, -1);
+  const len = Math.round(w * 0.085);
+  const guideAnchors = [
+    { x: pad, y: pad, dx: 1, dy: 1 },
+    { x: w - pad, y: pad, dx: -1, dy: 1 },
+    { x: w - pad, y: h - pad, dx: -1, dy: -1 },
+    { x: pad, y: h - pad, dx: 1, dy: -1 }
+  ];
 
-  if (cornersNorm && cornersNorm.length === 4) {
+  ctx.lineWidth = 3.5;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 4; i++) {
+    const g = guideAnchors[i];
+    const hasCorner = Boolean(partialCorners && partialCorners[i]);
+    ctx.strokeStyle = hasCorner ? '#10b981' : 'rgba(248, 113, 113, 0.85)';
+    ctx.setLineDash(hasCorner ? [] : [5, 4]);
     ctx.beginPath();
-    ctx.moveTo(cornersNorm[0].x * w, cornersNorm[0].y * h);
-    for (let i = 1; i < 4; i++) ctx.lineTo(cornersNorm[i].x * w, cornersNorm[i].y * h);
+    ctx.moveTo(g.x, g.y + g.dy * len);
+    ctx.lineTo(g.x, g.y);
+    ctx.lineTo(g.x + g.dx * len, g.y);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // Vẽ 4 khung xanh lá AR bám trực tiếp từng ô vuông đen định vị đã bắt được
+  if (partialCorners) {
+    for (let i = 0; i < 4; i++) {
+      const c = partialCorners[i];
+      if (!c) continue;
+      const cx = c.x * w;
+      const cy = c.y * h;
+      const boxW = Math.max(22, (c.bw || 0.04) * w * 1.9);
+      const boxH = Math.max(22, (c.bh || 0.03) * h * 1.9);
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.24)';
+      ctx.strokeStyle = '#10b981';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(cx - boxW / 2, cy - boxH / 2, boxW, boxH);
+      ctx.fillRect(cx - boxW / 2, cy - boxH / 2, boxW, boxH);
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#34d399';
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // Nối 4 góc thành khung tứ giác xanh lá khi bắt đủ 4/4 góc
+  if (foundAll && partialCorners && partialCorners.every(Boolean)) {
+    ctx.beginPath();
+    ctx.moveTo(partialCorners[0].x * w, partialCorners[0].y * h);
+    for (let i = 1; i < 4; i++) ctx.lineTo(partialCorners[i].x * w, partialCorners[i].y * h);
     ctx.closePath();
-    ctx.fillStyle = stabilityRatio > 0 ? 'rgba(16, 185, 129, 0.16)' : 'rgba(245, 158, 11, 0.12)';
+    ctx.fillStyle = stabilityRatio > 0 ? 'rgba(16, 185, 129, 0.16)' : 'rgba(16, 185, 129, 0.08)';
     ctx.fill();
-    ctx.strokeStyle = stabilityRatio > 0 ? '#10b981' : '#f59e0b';
+    ctx.strokeStyle = '#10b981';
     ctx.lineWidth = 3;
     ctx.stroke();
   }
@@ -1419,9 +1674,9 @@ function runCameraDetectionLoop(ts = 0) {
   const stabWrap = document.getElementById('camera-stability-bar-wrap');
   const stabBar = document.getElementById('camera-stability-bar');
 
-  if (ts - lastDetectTs >= 120 && !isCapturingNow && isOpenCVReady()) {
+  if (ts - lastDetectTs >= 110 && !isCapturingNow) {
     lastDetectTs = ts;
-    const det = detectCornersOnVideoFrame(video, cameraSampleCanvas);
+    const det = detectCornersOnVideoFrame(video);
     const autoEnabled = document.getElementById('toggle-auto-capture')?.checked;
     const now = performance.now();
 
@@ -1436,12 +1691,12 @@ function runCameraDetectionLoop(ts = 0) {
 
       const heldMs = now - stableStartTime;
       const ratio = Math.min(1, heldMs / 500);
-      drawCameraViewfinder(overlay, det.corners, ratio);
+      drawCameraViewfinder(overlay, det.partialCorners, true, ratio);
 
       if (autoEnabled && now > autoCaptureCooldownUntil) {
         stabWrap.classList.remove('hidden');
         stabBar.style.width = `${Math.round(ratio * 100)}%`;
-        pill.textContent = ratio >= 1 ? 'Đang chụp & chấm...' : `Giữ yên giấy (${Math.round(heldMs)}/500ms)`;
+        pill.textContent = ratio >= 1 ? 'Đang chụp & chấm...' : `Đã bắt 4/4 góc — Giữ yên (${Math.round(heldMs)}/500ms)`;
         if (heldMs >= 500) {
           stableStartTime = null;
           autoCaptureCooldownUntil = now + 2600;
@@ -1449,14 +1704,19 @@ function runCameraDetectionLoop(ts = 0) {
         }
       } else {
         stabWrap.classList.add('hidden');
-        pill.textContent = 'Đã khớp 4 góc — Sẵn sàng chụp';
+        pill.textContent = 'Đã bắt 4/4 góc — Bấm chụp ngay';
       }
     } else {
       stableStartTime = null;
       lastStableCorners = null;
       stabWrap.classList.add('hidden');
-      drawCameraViewfinder(overlay, null, 0);
-      pill.textContent = 'Đưa 4 ô vuông đen vào khung ngắm';
+      drawCameraViewfinder(overlay, det.partialCorners, false, 0);
+      const missingNames = (det.partialCorners || [])
+        .map((c, idx) => (c ? null : CORNER_LABELS_VI[idx]))
+        .filter(Boolean);
+      pill.textContent = det.foundCount > 0
+        ? `Bắt được ${det.foundCount}/4 góc • Thiếu: ${missingNames.slice(0, 2).join(', ')}`
+        : 'Đưa 4 ô vuông đen ở 4 góc vào khung';
     }
   }
   cameraLoopRaf = requestAnimationFrame(runCameraDetectionLoop);
@@ -1814,6 +2074,7 @@ function renderScoresDashboard() {
     wrapEl.classList.add('hidden');
     kpiGrid.classList.add('hidden');
     analyticsGrid.classList.add('hidden');
+    document.getElementById('scores-filter-bar')?.classList.add('hidden');
     return;
   }
 
@@ -1835,7 +2096,37 @@ function renderScoresDashboard() {
   drawScoreDistributionChart(results, maxScore);
   renderQuestionErrorAnalysis(results);
 
-  tbody.innerHTML = results
+  const filterBar = document.getElementById('scores-filter-bar');
+  const filterCountEl = document.getElementById('scores-filter-count');
+  if (filterBar) filterBar.classList.remove('hidden');
+
+  const filtered = results.filter((r) => {
+    const sc = Number(r.totalScore) || 0;
+    if (activeScoreFilter === 'below5') return sc < 5;
+    if (activeScoreFilter === 'good8') return sc >= 8;
+    if (activeScoreFilter === 'error') return Boolean(r.needsReview || r.gradeStatus === 'MISSING_EXAM_CODE');
+    return true;
+  });
+
+  document.querySelectorAll('.score-filter-btn').forEach((btn) => {
+    const isAct = btn.dataset.scoreFilter === activeScoreFilter;
+    btn.classList.toggle('bg-brand-700', isAct);
+    btn.classList.toggle('text-white', isAct);
+    btn.classList.toggle('font-bold', isAct);
+    btn.classList.toggle('bg-slate-100', !isAct);
+    btn.classList.toggle('text-slate-700', !isAct);
+  });
+
+  if (filterCountEl) {
+    filterCountEl.textContent = `Hiển thị ${filtered.length}/${results.length} bài`;
+  }
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-xs text-slate-400">Không có bài nào khớp bộ lọc đang chọn.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered
     .map(
       (r) => `
       <tr data-open-result="${escapeHtml(r.id)}" class="cursor-pointer hover:bg-slate-50">
@@ -1853,6 +2144,130 @@ function renderScoresDashboard() {
       </tr>`
     )
     .join('');
+}
+
+async function copyZaloQuickReport() {
+  const exam = getActiveExam();
+  const results = exam?.results || [];
+  if (!exam || results.length === 0) {
+    return showToast('Chưa có bài chấm nào để tạo báo cáo.');
+  }
+
+  const tpl = getTemplate(exam.templateId);
+  const maxScore = calculateMaxScore(exam.scoringConfig, tpl).total || 10;
+  const total = results.length;
+  const errorCount = results.filter((r) => r.needsReview).length;
+
+  let sum = 0;
+  let maxRec = results[0];
+  let minRec = results[0];
+  let good8 = 0;
+  let mid5 = 0;
+  let below5 = 0;
+
+  for (const r of results) {
+    const s = Number(r.totalScore) || 0;
+    sum += s;
+    if (s > (Number(maxRec.totalScore) || 0)) maxRec = r;
+    if (s < (Number(minRec.totalScore) || 0)) minRec = r;
+    if (s >= 8) good8++;
+    else if (s >= 5) mid5++;
+    else below5++;
+  }
+
+  const avg = (sum / total).toFixed(2);
+  const pct = (n) => Math.round((n / total) * 100);
+  const fmtStudent = (r) => [r.sbd, r.studentName].filter(Boolean).join(' - ') || 'Chưa rõ';
+  const subjectPart = exam.subject ? ` (${exam.subject})` : '';
+
+  const reportText = [
+    `📊 BÁO CÁO KẾT QUẢ CHẤM THI OMR`,
+    `• Kỳ thi: ${exam.name}${subjectPart}`,
+    `• Sĩ số đã chấm: ${total} bài${errorCount > 0 ? ` (Cần kiểm tra: ${errorCount})` : ''}`,
+    `• Điểm trung bình: ${avg} / ${maxScore}`,
+    `• Điểm cao nhất: ${maxRec.totalScore}đ (${fmtStudent(maxRec)})`,
+    `• Điểm thấp nhất: ${minRec.totalScore}đ (${fmtStudent(minRec)})`,
+    `• Phân loại: Khá/Giỏi (>=8đ): ${good8} (${pct(good8)}%) | TB (5–<8đ): ${mid5} (${pct(mid5)}%) | Dưới TB (<5đ): ${below5} (${pct(below5)}%)`
+  ].join('\n');
+
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(reportText);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = reportText;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    showToast('Đã copy báo cáo nhanh — dán thẳng vào nhóm Zalo!');
+  } catch {
+    showToast('Không thể truy cập Clipboard trên trình duyệt này.');
+  }
+}
+
+function exportPracticeAnswerKeyFile() {
+  const exam = getActiveExam();
+  if (!exam) return;
+  const tpl = getTemplate(exam.templateId);
+  const payload = {
+    type: 'omr_practice_answer_key',
+    version: APP_VERSION,
+    exportedAt: new Date().toISOString(),
+    exam: {
+      name: exam.name,
+      subject: exam.subject || '',
+      templateId: exam.templateId,
+      singleExamCodeMode: Boolean(exam.singleExamCodeMode),
+      scoringConfig: exam.scoringConfig,
+      answerKeys: exam.answerKeys || {}
+    },
+    customTemplate: tpl?.isCustom ? tpl : null
+  };
+
+  const fileName = `${sanitizeFileSegment(exam.name, 'dap_an_luyen_tap')}.key.json`;
+  downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), fileName);
+  showToast(`Đã xuất ${fileName} (đã ẩn danh sách lớp & bảng điểm).`);
+}
+
+function handleImportPracticeKeyFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result));
+      if (parsed?.type !== 'omr_practice_answer_key' || !parsed?.exam?.answerKeys) {
+        throw new Error('Không đúng định dạng file đáp án luyện tập (.key.json).');
+      }
+      if (parsed.customTemplate) {
+        saveCustomTemplate(parsed.customTemplate);
+        populateTemplateSelects();
+      }
+      const ex = parsed.exam;
+      const newExam = {
+        id: `exam_${Date.now()}`,
+        name: `${ex.name || 'Đề luyện tập'} (Tự chấm)`,
+        subject: ex.subject || '',
+        templateId: ex.templateId || 'thpt_2025_3_phan',
+        singleExamCodeMode: Boolean(ex.singleExamCodeMode),
+        scoringConfig: ex.scoringConfig || createDefaultScoringConfig(getTemplate(ex.templateId || 'thpt_2025_3_phan')),
+        answerKeys: ex.answerKeys,
+        roster: [],
+        results: [],
+        activeExamCode: Object.keys(ex.answerKeys)[0] || '101'
+      };
+      appState.exams.unshift(newExam);
+      appState.activeExamId = newExam.id;
+      saveState();
+      renderAll();
+      showToast(`Đã nạp đề luyện tập "${ex.name}" (${Object.keys(ex.answerKeys).length} mã đề) — sẵn sàng tự quét chấm!`);
+    } catch (err) {
+      showToast(`Lỗi nạp file đáp án: ${err.message}`);
+    }
+  };
+  reader.readAsText(file);
 }
 
 function exportScoresToCSV() {
@@ -2544,6 +2959,32 @@ function bindEvents() {
   });
 
   // Tab 4
+  // v2.1.0: Manual 4-Point Crop, Zalo Report, Score Filters & Practice Key (.key.json)
+  bindManualCropCanvasEvents();
+  document.getElementById('btn-close-manual-crop')?.addEventListener('click', closeManualCropModal);
+  document.getElementById('btn-cancel-manual-crop')?.addEventListener('click', closeManualCropModal);
+  document.getElementById('btn-reset-manual-crop')?.addEventListener('click', () => {
+    if (!manualCropState) return;
+    manualCropState.corners = [
+      { x: 0.08, y: 0.06 }, { x: 0.92, y: 0.06 },
+      { x: 0.92, y: 0.94 }, { x: 0.08, y: 0.94 }
+    ];
+    drawManualCropCanvas();
+  });
+  document.getElementById('btn-apply-manual-crop')?.addEventListener('click', applyManualCropAndGrade);
+  document.getElementById('btn-export-practice-key')?.addEventListener('click', exportPracticeAnswerKeyFile);
+  document.getElementById('input-import-practice-key')?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (file) handleImportPracticeKeyFile(file);
+    e.target.value = '';
+  });
+  document.getElementById('btn-copy-zalo-report')?.addEventListener('click', copyZaloQuickReport);
+  document.querySelectorAll('.score-filter-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeScoreFilter = btn.dataset.scoreFilter || 'all';
+      renderScoresDashboard();
+    });
+  });
   document.getElementById('btn-export-csv')?.addEventListener('click', exportScoresToCSV);
   document.getElementById('btn-export-zip')?.addEventListener('click', exportGradedImagesZip);
 
@@ -2554,7 +2995,7 @@ function bindEvents() {
 
 function syncVersionBadges() {
   document.querySelectorAll('[data-app-version-badge]').forEach((el) => {
-    el.textContent = APP_VERSION;
+    el.textContent = APP_VERSION_LABEL;
   });
   try {
     const url = new URL(window.location.href);
@@ -2618,16 +3059,7 @@ function bootApp() {
     console.warn('Lỗi đăng ký Service Worker:', err);
   }
 
-  // 2. Tải OpenCV.js trễ (Lazy Load) sau 800ms khi giao diện đã hiển thị hoàn chỉnh, bọc try...catch chống treo máy
-  setTimeout(() => {
-    try {
-      ensureOpenCVLoaded().catch((err) => {
-        console.warn('Lazy load OpenCV.js gặp lỗi (giao diện vẫn hoạt động bình thường):', err?.message || err);
-      });
-    } catch (err) {
-      console.warn('Lỗi ngoài ý muốn khi khởi động OpenCV.js:', err);
-    }
-  }, 800);
+  // Lõi Pure JS Canvas 2D sẵn sàng tức thì, không cần tải OpenCV.js nặng
 }
 
 if (document.readyState === 'loading') {
