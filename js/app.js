@@ -47,9 +47,22 @@ import {
 } from './omr-engine.js';
 
 import { TemplateBuilderController } from './template-builder.js';
+import {
+  isWordDocumentFile,
+  isPdfFile,
+  isJsonFile,
+  exportTemplateToPDF,
+  exportTemplateToDOCX,
+  exportTemplateToPNG,
+  exportTemplateToJSON,
+  exportStampedFiducialPDF,
+  exportStampedFiducialPNG,
+  loadPdfForTemplateImport
+} from './template-io.js';
+import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.3.1';
-export const APP_VERSION_LABEL = 'v2.3.1 (Ổn định)';
+export const APP_VERSION = 'v2.4.0';
+export const APP_VERSION_LABEL = 'v2.4.0 (Auto-Detect)';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -475,6 +488,10 @@ function populateTemplateSelects() {
     el.innerHTML = optionsHtml;
     if (prev && templates.some((t) => t.id === prev)) el.value = prev;
   });
+  const loadSel = document.getElementById('builder-load-existing');
+  if (loadSel) {
+    loadSel.innerHTML = `<option value="">Nạp mẫu có sẵn...</option>${optionsHtml}`;
+  }
 }
 
 function renderAll() {
@@ -1973,10 +1990,26 @@ function renderBuilderInspector() {
   const isTF = reg.type === 'true_false_cluster';
   const hasStartQ = ['part1', 'part2', 'part3'].includes(reg.section);
 
+  const bubbleCount = Array.isArray(reg.bubbles) ? reg.bubbles.length : null;
+  const uncertainNote = reg.uncertain
+    ? `<div class="rounded-lg bg-amber-50 border border-amber-300 px-2.5 py-1.5 text-[11px] text-amber-900">⚠️ Vùng chưa chắc chắn: ${escapeHtml(reg.reason || 'Hãy kiểm tra lại loại vùng')}</div>`
+    : '';
+
   box.innerHTML = `
     <div class="flex items-center justify-between pb-2 border-b border-slate-100">
-      <span class="text-xs font-bold text-slate-800 uppercase">${escapeHtml(reg.section)} (${escapeHtml(reg.type)})</span>
+      <span class="text-xs font-bold text-slate-800 uppercase">${escapeHtml(reg.section)} ${bubbleCount !== null ? `(${escapeHtml(bubbleCount)} ô)` : `(${escapeHtml(reg.type)})`}</span>
       <button id="btn-builder-del-reg" type="button" class="text-xs font-semibold text-rose-600 hover:underline">Xóa vùng</button>
+    </div>
+    ${uncertainNote}
+    <div class="text-xs">
+      <label class="block text-[11px] text-slate-500 mb-0.5">Loại vùng</label>
+      <select id="insp-section" class="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white font-semibold">
+        <option value="sbd" ${reg.section === 'sbd' ? 'selected' : ''}>Số báo danh (SBD 0-9)</option>
+        <option value="examCode" ${reg.section === 'examCode' ? 'selected' : ''}>Mã đề (0-9)</option>
+        <option value="part1" ${reg.section === 'part1' ? 'selected' : ''}>Phần I (Trắc nghiệm ABCD)</option>
+        <option value="part2" ${reg.section === 'part2' ? 'selected' : ''}>Phần II (Đúng / Sai a-d)</option>
+        <option value="part3" ${reg.section === 'part3' ? 'selected' : ''}>Phần III (Trả lời ngắn - , 0-9)</option>
+      </select>
     </div>
     <div class="grid grid-cols-2 gap-2 text-xs">
       <div>
@@ -1998,12 +2031,15 @@ function renderBuilderInspector() {
       <div>
         <label class="block text-[11px] text-slate-500 mb-0.5">Tọa độ (x, y, w, h)</label>
         <div class="h-9 px-2 rounded-lg bg-slate-50 border border-slate-200 font-mono text-[10px] flex items-center text-slate-600">
-          ${reg.x.toFixed(2)}, ${reg.y.toFixed(2)} (${reg.w.toFixed(2)}×${reg.h.toFixed(2)})
+          ${escapeHtml(reg.x.toFixed(2))}, ${escapeHtml(reg.y.toFixed(2))} (${escapeHtml(reg.w.toFixed(2))}×${escapeHtml(reg.h.toFixed(2))})
         </div>
       </div>
     </div>
   `;
 
+  document.getElementById('insp-section')?.addEventListener('change', (e) => {
+    templateBuilder.updateSelectedRegion({ section: e.target.value });
+  });
   document.getElementById('insp-rows')?.addEventListener('input', (e) => {
     templateBuilder.updateSelectedRegion({ rows: Math.max(1, parseInt(e.target.value || '1', 10)) });
   });
@@ -3013,15 +3049,322 @@ function bindEvents() {
     showToast('Đã xóa bài chấm.');
   });
 
-  // Tab 3: Template Builder
+  // Tab 3: Template Builder (v2.4.0 Export/Import + Multi-page PDF + Auto-Detect + 4-Corner Flatten)
+  let loadedBuilderPdf = null;
+  let builderRawSourceImg = null;
+
+  const setBuilderCornerButtons = (active) => {
+    document.getElementById('btn-builder-start-corners')?.classList.toggle('hidden', active);
+    document.getElementById('btn-builder-apply-corners')?.classList.toggle('hidden', !active);
+    document.getElementById('btn-builder-cancel-corners')?.classList.toggle('hidden', !active);
+  };
+
+  const checkAndShowFiducialWarning = (imgEl) => {
+    const warnBox = document.getElementById('builder-fiducial-warning');
+    if (!warnBox || !imgEl) return true;
+    const sw = imgEl.naturalWidth || imgEl.width || 1000;
+    const sh = imgEl.naturalHeight || imgEl.height || 1414;
+    const c = document.createElement('canvas');
+    const scale = Math.min(1, 1000 / Math.max(sw, 1));
+    c.width = Math.max(200, Math.round(sw * scale));
+    c.height = Math.max(200, Math.round(sh * scale));
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(imgEl, 0, 0, c.width, c.height);
+    const partial = detectFiducialCornersPartial(ctx.getImageData(0, 0, c.width, c.height));
+    const has4 = Boolean(partial && partial.foundCount >= 4);
+    warnBox.classList.toggle('hidden', has4);
+    return has4;
+  };
+
+  const getCurrentBuilderTemplate = () => {
+    initTemplateBuilderOnce();
+    if (templateBuilder.regions.length === 0) return null;
+    return templateBuilder.buildTemplateJSON({
+      id: document.getElementById('builder-tpl-id').value.trim(),
+      name: document.getElementById('builder-tpl-name').value.trim(),
+      paperSize: document.getElementById('builder-tpl-paper').value
+    });
+  };
+
+  document.getElementById('btn-close-word-guide')?.addEventListener('click', () => {
+    document.getElementById('builder-word-guide-banner')?.classList.add('hidden');
+  });
+
   document.getElementById('builder-bg-upload')?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     initTemplateBuilderOnce();
-    const imgEl = await loadImageElementFromFile(file);
-    templateBuilder.setBackgroundImage(imgEl);
-    showToast('Đã tải ảnh nền mẫu phiếu.');
+    document.getElementById('builder-word-guide-banner')?.classList.add('hidden');
+    document.getElementById('builder-pdf-page-bar')?.classList.add('hidden');
+    loadedBuilderPdf = null;
+
+    try {
+      // 1) File Word (.doc/.docx) -> hướng dẫn xuất PDF, không dựng lại bố cục Word
+      if (isWordDocumentFile(file)) {
+        document.getElementById('builder-word-guide-banner')?.classList.remove('hidden');
+        showToast('Hãy lưu file Word thành PDF (File → Save As → PDF) rồi nhập lại nhé!');
+        e.target.value = '';
+        return;
+      }
+
+      // 2) File JSON -> nạp thẳng vào ứng dụng & trình thiết kế
+      if (isJsonFile(file)) {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const saved = saveCustomTemplate(parsed);
+        populateTemplateSelects();
+        templateBuilder.loadFromTemplateJSON(saved);
+        document.getElementById('builder-tpl-name').value = saved.name || '';
+        document.getElementById('builder-tpl-id').value = saved.id || '';
+        document.getElementById('builder-tpl-paper').value = saved.paperSize || 'A4';
+        showToast(`Đã nạp mẫu JSON "${saved.name}" vào trình thiết kế!`);
+        e.target.value = '';
+        return;
+      }
+
+      // 3) File PDF (1 hoặc nhiều trang) bằng pdf.js offline
+      if (isPdfFile(file)) {
+        showToast('Đang đọc file PDF ngoại tuyến...');
+        loadedBuilderPdf = await loadPdfForTemplateImport(file);
+        const { img, canvas } = await loadedBuilderPdf.renderPageToImage(1);
+        builderRawSourceImg = img;
+        templateBuilder.setBackgroundImage(img, canvas);
+        setBuilderCornerButtons(false);
+        const has4 = checkAndShowFiducialWarning(img);
+
+        if (loadedBuilderPdf.numPages > 1) {
+          const bar = document.getElementById('builder-pdf-page-bar');
+          const info = document.getElementById('builder-pdf-page-info');
+          const sel = document.getElementById('builder-pdf-page-select');
+          if (bar && info && sel) {
+            info.textContent = `PDF có ${loadedBuilderPdf.numPages} trang (đang xem trang 1)`;
+            sel.innerHTML = Array.from({ length: loadedBuilderPdf.numPages }, (_, i) => `<option value="${i + 1}">Trang ${i + 1}</option>`).join('');
+            bar.classList.remove('hidden');
+          }
+        }
+        showToast(has4 ? 'Đã nạp trang 1 PDF (có đủ 4 ô định vị). Bấm "Tự nhận diện" để dò ô!' : 'Đã nạp trang 1 PDF (thiếu 4 ô định vị góc).');
+        e.target.value = '';
+        return;
+      }
+
+      // 4) Ảnh PNG/JPG
+      const imgEl = await loadImageElementFromFile(file);
+      builderRawSourceImg = imgEl;
+      templateBuilder.setBackgroundImage(imgEl);
+      setBuilderCornerButtons(false);
+      const has4 = checkAndShowFiducialWarning(imgEl);
+      showToast(has4 ? 'Đã tải ảnh nền phiếu (đủ 4 ô định vị). Bấm "Tự nhận diện" để dò ô!' : 'Đã tải ảnh nền phiếu (chưa thấy đủ 4 ô định vị góc).');
+    } catch (err) {
+      console.error(err);
+      showToast(`Lỗi nhập mẫu phiếu: ${err.message}`);
+    }
     e.target.value = '';
+  });
+
+  document.getElementById('btn-builder-pdf-load-page')?.addEventListener('click', async () => {
+    if (!loadedBuilderPdf) return;
+    const pageNum = parseInt(document.getElementById('builder-pdf-page-select')?.value || '1', 10);
+    try {
+      const { img, canvas } = await loadedBuilderPdf.renderPageToImage(pageNum);
+      builderRawSourceImg = img;
+      templateBuilder.setBackgroundImage(img, canvas);
+      setBuilderCornerButtons(false);
+      checkAndShowFiducialWarning(img);
+      const info = document.getElementById('builder-pdf-page-info');
+      if (info) info.textContent = `PDF có ${loadedBuilderPdf.numPages} trang (đang xem trang ${pageNum})`;
+      showToast(`Đã nạp trang ${pageNum}/${loadedBuilderPdf.numPages} của file PDF.`);
+    } catch (err) {
+      showToast(`Không thể nạp trang PDF: ${err.message}`);
+    }
+  });
+
+  document.getElementById('builder-load-existing')?.addEventListener('change', (e) => {
+    const id = e.target.value;
+    if (!id) return;
+    initTemplateBuilderOnce();
+    const tpl = getTemplate(id);
+    if (!tpl) return;
+    templateBuilder.loadFromTemplateJSON(tpl);
+    document.getElementById('builder-tpl-name').value = `${tpl.name} (Bản sao)`;
+    document.getElementById('builder-tpl-id').value = `${tpl.id}_copy`;
+    document.getElementById('builder-tpl-paper').value = tpl.paperSize || 'A4';
+    showToast(`Đã nạp mẫu "${tpl.name}" vào trình thiết kế.`);
+    e.target.value = '';
+  });
+
+  document.getElementById('btn-stamp-fiducial-pdf')?.addEventListener('click', () => {
+    const src = templateBuilder?.bgImage || builderRawSourceImg;
+    if (!src) return showToast('Chưa có ảnh mẫu phiếu để đóng dấu định vị.');
+    try {
+      exportStampedFiducialPDF(src, document.getElementById('builder-tpl-name')?.value || 'mau-phieu');
+      showToast('Đã xuất PDF A4 có bổ sung 4 ô vuông đen định vị góc!');
+    } catch (err) {
+      showToast(`Lỗi xuất PDF định vị: ${err.message}`);
+    }
+  });
+
+  document.getElementById('btn-stamp-fiducial-png')?.addEventListener('click', async () => {
+    const src = templateBuilder?.bgImage || builderRawSourceImg;
+    if (!src) return showToast('Chưa có ảnh mẫu phiếu để đóng dấu định vị.');
+    try {
+      await exportStampedFiducialPNG(src, document.getElementById('builder-tpl-name')?.value || 'mau-phieu');
+      showToast('Đã xuất ảnh PNG có bổ sung 4 ô vuông đen định vị góc!');
+    } catch (err) {
+      showToast(`Lỗi xuất PNG định vị: ${err.message}`);
+    }
+  });
+
+  document.getElementById('btn-builder-start-corners')?.addEventListener('click', () => {
+    initTemplateBuilderOnce();
+    if (!templateBuilder.bgImage && !builderRawSourceImg) {
+      return showToast('Hãy tải ảnh hoặc PDF mẫu phiếu trước khi căn 4 góc.');
+    }
+    templateBuilder.startCornerFlattenMode(builderRawSourceImg || templateBuilder.bgImage);
+    setBuilderCornerButtons(true);
+    showToast('Kéo 4 nút tròn (1-2-3-4) vào 4 góc tờ phiếu rồi bấm "Áp dụng căn phẳng".');
+  });
+
+  document.getElementById('btn-builder-cancel-corners')?.addEventListener('click', () => {
+    templateBuilder?.cancelCornerFlattenMode();
+    setBuilderCornerButtons(false);
+  });
+
+  document.getElementById('btn-builder-apply-corners')?.addEventListener('click', async () => {
+    if (!templateBuilder) return;
+    const res = await templateBuilder.applyCornerFlatten();
+    setBuilderCornerButtons(false);
+    if (res) {
+      checkAndShowFiducialWarning(res.img);
+      showToast('Đã căn phẳng mẫu phiếu! Bạn có thể bấm "Tự nhận diện" hoặc khoanh vùng thủ công.');
+    } else {
+      showToast('Không thể căn phẳng — hãy kiểm tra lại vị trí 4 góc.');
+    }
+  });
+
+  document.getElementById('btn-builder-autodetect')?.addEventListener('click', async () => {
+    initTemplateBuilderOnce();
+    const src = templateBuilder.bgImage || builderRawSourceImg;
+    if (!src) return showToast('Hãy tải ảnh hoặc PDF mẫu phiếu trước khi Tự nhận diện.');
+
+    try {
+      const sw = src.naturalWidth || src.width || 1000;
+      const sh = src.naturalHeight || src.height || 1414;
+      const c = document.createElement('canvas');
+      const maxDim = 1414;
+      const scale = Math.min(1, maxDim / Math.max(sw, sh));
+      c.width = Math.round(sw * scale);
+      c.height = Math.round(sh * scale);
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(src, 0, 0, c.width, c.height);
+      const srcData = ctx.getImageData(0, 0, c.width, c.height);
+
+      const det = autoDetectTemplateFromImageData(srcData);
+      if (det.needsManualCorners) {
+        templateBuilder.startCornerFlattenMode(src);
+        setBuilderCornerButtons(true);
+        document.getElementById('builder-fiducial-warning')?.classList.remove('hidden');
+        showToast('Không tự bắt được 4 góc hay mép giấy — hãy kéo 4 nút tròn rồi bấm "Áp dụng căn phẳng".');
+        return;
+      }
+
+      // Cập nhật ảnh nền đã căn phẳng nếu engine vừa căn phẳng theo 4 góc / mép giấy
+      if (det.flattenedImageData) {
+        const fc = document.createElement('canvas');
+        fc.width = det.flattenedImageData.width;
+        fc.height = det.flattenedImageData.height;
+        fc.getContext('2d').putImageData(new ImageData(det.flattenedImageData.data, fc.width, fc.height), 0, 0);
+        const flatUrl = fc.toDataURL('image/png');
+        const flatImg = await loadImageElementFromDataUrl(flatUrl);
+        templateBuilder.setBackgroundImage(flatImg, fc);
+      }
+
+      document.getElementById('builder-fiducial-warning')?.classList.toggle('hidden', det.hasFiducials);
+      templateBuilder.loadRegions(det.regions);
+
+      const uncertainCount = det.regions.filter((r) => r.uncertain).length;
+      const msg = `Tự nhận diện xong: ${det.bubbles.length} ô trong ${det.regions.length} vùng` +
+        (uncertainCount > 0 ? ` (${uncertainCount} vùng màu vàng cần kiểm tra)` : ' (khớp rõ ràng)');
+      showToast(msg);
+    } catch (err) {
+      console.error(err);
+      showToast(`Lỗi tự nhận diện: ${err.message}`);
+    }
+  });
+
+  document.querySelectorAll('[data-builder-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      initTemplateBuilderOnce();
+      const mode = btn.dataset.builderMode;
+      templateBuilder.setInteractionMode(mode);
+      document.querySelectorAll('.builder-mode-btn').forEach((b) => {
+        const active = b.dataset.builderMode === mode;
+        b.classList.toggle('bg-brand-700', active);
+        b.classList.toggle('text-white', active);
+        b.classList.toggle('font-bold', active);
+        b.classList.toggle('text-slate-600', !active);
+      });
+      if (mode === 'add_bubble') showToast('Chế độ Thêm ô: bấm trực tiếp lên ảnh phiếu để thêm ô vào vùng đang chọn.');
+      else if (mode === 'delete_bubble') showToast('Chế độ Xóa ô: bấm trực tiếp vào ô tròn muốn xóa.');
+    });
+  });
+
+  document.getElementById('btn-builder-export-pdf')?.addEventListener('click', () => {
+    const tplJson = getCurrentBuilderTemplate();
+    if (!tplJson) return showToast('Chưa có vùng nào để xuất PDF A4.');
+    try {
+      exportTemplateToPDF(tplJson);
+      showToast(`Đã xuất PDF A4 đúng tỉ lệ: ${tplJson.name}.pdf`);
+    } catch (err) {
+      showToast(`Lỗi xuất PDF: ${err.message}`);
+    }
+  });
+
+  document.getElementById('btn-builder-export-docx')?.addEventListener('click', async () => {
+    const tplJson = getCurrentBuilderTemplate();
+    if (!tplJson) return showToast('Chưa có vùng nào để xuất Word (.docx).');
+    try {
+      await exportTemplateToDOCX(tplJson);
+      showToast(`Đã xuất file Word (.docx): ${tplJson.name}.docx`);
+    } catch (err) {
+      showToast(`Lỗi xuất Word: ${err.message}`);
+    }
+  });
+
+  document.getElementById('btn-builder-export-png')?.addEventListener('click', async () => {
+    const tplJson = getCurrentBuilderTemplate();
+    if (!tplJson) return showToast('Chưa có vùng nào để xuất ảnh PNG.');
+    try {
+      await exportTemplateToPNG(tplJson);
+      showToast(`Đã xuất ảnh PNG: ${tplJson.name}.png`);
+    } catch (err) {
+      showToast(`Lỗi xuất PNG: ${err.message}`);
+    }
+  });
+
+  // Xuất trực tiếp từ Thư viện mẫu đã lưu
+  document.getElementById('btn-preview-export-pdf')?.addEventListener('click', () => {
+    const tpl = getTemplate(document.getElementById('preview-template-select')?.value);
+    if (!tpl) return;
+    try { exportTemplateToPDF(tpl); showToast(`Đã xuất PDF A4: ${tpl.name}`); }
+    catch (err) { showToast(`Lỗi xuất PDF: ${err.message}`); }
+  });
+  document.getElementById('btn-preview-export-docx')?.addEventListener('click', async () => {
+    const tpl = getTemplate(document.getElementById('preview-template-select')?.value);
+    if (!tpl) return;
+    try { await exportTemplateToDOCX(tpl); showToast(`Đã xuất Word (.docx): ${tpl.name}`); }
+    catch (err) { showToast(`Lỗi xuất Word: ${err.message}`); }
+  });
+  document.getElementById('btn-preview-export-png')?.addEventListener('click', async () => {
+    const tpl = getTemplate(document.getElementById('preview-template-select')?.value);
+    if (!tpl) return;
+    try { await exportTemplateToPNG(tpl); showToast(`Đã xuất PNG: ${tpl.name}`); }
+    catch (err) { showToast(`Lỗi xuất PNG: ${err.message}`); }
+  });
+  document.getElementById('btn-preview-export-json')?.addEventListener('click', () => {
+    const tpl = getTemplate(document.getElementById('preview-template-select')?.value);
+    if (!tpl) return;
+    exportTemplateToJSON(tpl);
+    showToast(`Đã xuất JSON: ${tpl.id}.json`);
   });
 
   document.querySelectorAll('[data-add-region]').forEach((btn) => {

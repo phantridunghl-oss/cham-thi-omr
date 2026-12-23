@@ -642,6 +642,21 @@ export function generateBubbleCoordinates(templateOrId, calibrationOverride = nu
     return start + ((end - start) * index) / (count - 1);
   };
 
+  if (Array.isArray(template.customBubbles) && template.customBubbles.length > 0) {
+    for (const b of template.customBubbles) {
+      if (!b || !b.section) continue;
+      addRaw({
+        id: b.id || `${b.section}_${b.question ?? 'n'}_${b.subItem ?? 'n'}_${b.value ?? ''}`,
+        section: b.section,
+        question: b.question ?? null,
+        subItem: b.subItem ?? null,
+        value: b.value ?? '',
+        x: Number(b.x),
+        y: Number(b.y),
+        r: Number(b.r) || 0.0082
+      });
+    }
+  } else {
   for (const [sectionKey, cfg] of Object.entries(template.sections)) {
     if (!cfg) continue;
 
@@ -747,6 +762,7 @@ export function generateBubbleCoordinates(templateOrId, calibrationOverride = nu
         }
       }
     }
+  }
   }
 
   // Áp dụng calibration (offsetX, offsetY, scaleX, scaleY) quanh tâm từng vùng và tính sectionBoxes

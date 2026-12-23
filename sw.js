@@ -1,5 +1,5 @@
-const APP_VERSION = 'v2.3.1';
-const CACHE_NAME = 'omr-pure-v2.3.1';
+const APP_VERSION = 'v2.4.0';
+const CACHE_NAME = 'omr-pure-v2.4.0';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -11,6 +11,12 @@ const APP_SHELL_ASSETS = [
   './js/scoring.js',
   './js/omr-engine.js',
   './js/template-builder.js',
+  './js/template-io.js',
+  './js/template-autodetect.js',
+  './vendor/jspdf.umd.min.js',
+  './vendor/pdf.min.js',
+  './vendor/pdf.worker.min.js',
+  './vendor/docx.umd.js',
   './icons/icon.svg'
 ];
 

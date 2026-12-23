@@ -32,6 +32,10 @@
   </script>
   <!-- JSZip CDN -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
+  <!-- Thư viện xuất/nhập mẫu phiếu chạy 100% Offline -->
+  <script src="./vendor/jspdf.umd.min.js" defer></script>
+  <script src="./vendor/pdf.min.js" defer></script>
+  <script src="./vendor/docx.umd.js" defer></script>
   <link rel="stylesheet" href="./css/style.css">
 </head>
 <body class="min-h-screen flex flex-col lg:flex-row">
@@ -43,7 +47,7 @@
       <div>
         <div class="flex items-center gap-1.5">
           <h1 class="font-bold text-slate-900 leading-tight text-base">Chấm Thi OMR</h1>
-          <button type="button" data-app-version-badge title="Bấm để xóa cache cũ và tải lại bản mới nhất" class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition">v2.3.1 (Ổn định)</button>
+          <button type="button" data-app-version-badge title="Bấm để xóa cache cũ và tải lại bản mới nhất" class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition">v2.4.0 (Auto-Detect)</button>
         </div>
         <p class="text-xs text-slate-500">Offline-First PWA</p>
       </div>
@@ -89,7 +93,7 @@
         <div class="min-w-0">
           <div class="flex items-center gap-1.5 min-w-0">
             <h2 id="header-title" class="text-base lg:text-lg font-bold text-slate-900 truncate">Kỳ thi &amp; Đáp án</h2>
-            <button id="btn-app-version" type="button" data-app-version-badge title="Bấm để xóa cache cũ và tải lại bản mới nhất" class="shrink-0 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition">v2.3.1 (Ổn định)</button>
+            <button id="btn-app-version" type="button" data-app-version-badge title="Bấm để xóa cache cũ và tải lại bản mới nhất" class="shrink-0 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition">v2.4.0 (Auto-Detect)</button>
           </div>
           <p id="header-active-exam" class="text-xs text-slate-500 truncate">Kỳ thi mới</p>
         </div>
@@ -557,18 +561,65 @@
         <div id="tpl-mode-builder" class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
             <div>
-              <h3 class="font-bold text-slate-900 text-base">Trình thiết kế mẫu phiếu (Template Builder)</h3>
-              <p class="text-xs text-slate-500">Tải ảnh phiếu trống, thêm khung vùng rồi kéo thả / kéo góc dưới-phải để co giãn.</p>
+              <h3 class="font-bold text-slate-900 text-base">Trình thiết kế &amp; Xuất/Nhập mẫu phiếu</h3>
+              <p class="text-xs text-slate-500">Nhập JSON, PDF (hỗ trợ nhiều trang) hoặc ảnh PNG/JPG; bấm Tự nhận diện hoặc kéo 4 góc căn phẳng.</p>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
-              <label class="cursor-pointer h-9 px-3.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold inline-flex items-center">
-                <span>Tải ảnh nền phiếu</span>
-                <input id="builder-bg-upload" type="file" accept="image/*" class="hidden">
+              <label class="cursor-pointer h-9 px-3 rounded-lg border border-brand-200 bg-brand-50 text-brand-800 hover:bg-brand-100 text-xs font-bold inline-flex items-center gap-1">
+                <span>Nhập mẫu (PDF/Ảnh/JSON)</span>
+                <input id="builder-bg-upload" type="file" accept=".json,.pdf,image/*,.doc,.docx" class="hidden">
               </label>
-              <label class="cursor-pointer h-9 px-3.5 rounded-lg border border-brand-200 bg-brand-50 text-brand-800 hover:bg-brand-100 text-xs font-semibold inline-flex items-center">
-                <span>Nhập .json</span>
+              <label class="cursor-pointer h-9 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold inline-flex items-center">
+                <span>Nhập .json nhanh</span>
                 <input id="builder-import-json" type="file" accept=".json" class="hidden">
               </label>
+              <select id="builder-load-existing" class="h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700">
+                <option value="">Nạp mẫu có sẵn...</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Cảnh báo file Word (.doc/.docx) -->
+          <div id="builder-word-guide-banner" class="hidden rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 flex items-start justify-between gap-2">
+            <div>
+              <strong class="block mb-0.5">Hướng dẫn nhập mẫu từ file Word (.doc / .docx)</strong>
+              <span>Để giữ đúng 100% vị trí các ô tô, hãy mở file trong Word → chọn <strong>File → Save As / Export → PDF</strong>, sau đó tải file <strong>.pdf</strong> vừa lưu lên đây.</span>
+            </div>
+            <button id="btn-close-word-guide" type="button" class="text-amber-700 hover:text-amber-900 font-bold px-2">✕</button>
+          </div>
+
+          <!-- Chọn trang khi nhập PDF nhiều trang -->
+          <div id="builder-pdf-page-bar" class="hidden rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span id="builder-pdf-page-info" class="font-semibold text-sky-900">PDF nhiều trang</span>
+            <div class="flex items-center gap-2">
+              <label class="text-sky-800">Chọn trang:</label>
+              <select id="builder-pdf-page-select" class="h-8 px-2 rounded-lg border border-sky-300 bg-white font-semibold text-sky-900"></select>
+              <button id="btn-builder-pdf-load-page" type="button" class="h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold">Nạp trang này</button>
+            </div>
+          </div>
+
+          <!-- Cảnh báo thiếu 4 ô vuông đen định vị góc + nút in bản bổ sung -->
+          <div id="builder-fiducial-warning" class="hidden rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900 space-y-2">
+            <div class="font-bold">⚠️ Mẫu phiếu tải lên chưa đủ 4 ô vuông đen định vị ở 4 góc!</div>
+            <p class="text-rose-800">Để camera chấm nhanh và chính xác, bạn nên tải bản có đóng dấu thêm 4 ô định vị góc dưới đây để in phát cho học sinh.</p>
+            <div class="flex flex-wrap gap-2">
+              <button id="btn-stamp-fiducial-pdf" type="button" class="h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold">In / Tải PDF có thêm 4 ô định vị</button>
+              <button id="btn-stamp-fiducial-png" type="button" class="h-8 px-3 rounded-lg border border-rose-300 bg-white hover:bg-rose-100 text-rose-800 font-bold">Tải PNG có thêm 4 ô định vị</button>
+            </div>
+          </div>
+
+          <!-- Thanh công cụ Tự nhận diện, Căn phẳng 4 góc & Chế độ chỉnh ô -->
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 p-2.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-builder-autodetect" type="button" class="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">✨ Tự nhận diện</button>
+              <button id="btn-builder-start-corners" type="button" class="h-9 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold">Kéo 4 góc căn phẳng</button>
+              <button id="btn-builder-apply-corners" type="button" class="hidden h-9 px-3 rounded-lg bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold">Áp dụng căn phẳng</button>
+              <button id="btn-builder-cancel-corners" type="button" class="hidden h-9 px-3 rounded-lg border border-slate-300 bg-white text-slate-600 text-xs font-semibold">Hủy căn góc</button>
+            </div>
+            <div class="flex items-center gap-1 bg-white p-1 rounded-lg border border-slate-200">
+              <button type="button" data-builder-mode="region" class="builder-mode-btn px-2.5 py-1 rounded text-xs font-bold bg-brand-700 text-white">Kéo vùng</button>
+              <button type="button" data-builder-mode="add_bubble" class="builder-mode-btn px-2.5 py-1 rounded text-xs font-semibold text-slate-600 hover:bg-slate-100">+ Thêm ô</button>
+              <button type="button" data-builder-mode="delete_bubble" class="builder-mode-btn px-2.5 py-1 rounded text-xs font-semibold text-slate-600 hover:bg-slate-100">Xóa ô</button>
             </div>
           </div>
 
@@ -602,9 +653,15 @@
                 <div class="text-xs text-slate-400">Bấm vào một khung vùng trên phiếu để chỉnh số hàng, số cột hoặc xóa.</div>
               </div>
 
-              <div class="grid grid-cols-2 gap-2">
-                <button id="btn-builder-save" type="button" class="h-10 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold">Lưu vào ứng dụng</button>
-                <button id="btn-builder-export-json" type="button" class="h-10 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold">Xuất file .json</button>
+              <button id="btn-builder-save" type="button" class="w-full h-10 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold">Lưu mẫu vào ứng dụng</button>
+              <div class="rounded-xl border border-slate-200 p-3 bg-slate-50/70 space-y-2">
+                <div class="text-[11px] font-bold uppercase text-slate-500">Xuất mẫu phiếu (Có đủ 4 ô vuông đen góc)</div>
+                <div class="grid grid-cols-2 gap-2">
+                  <button id="btn-builder-export-pdf" type="button" class="h-9 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">Xuất PDF A4</button>
+                  <button id="btn-builder-export-docx" type="button" class="h-9 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">Xuất Word (.docx)</button>
+                  <button id="btn-builder-export-png" type="button" class="h-9 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-xs font-bold">Xuất ảnh PNG</button>
+                  <button id="btn-builder-export-json" type="button" class="h-9 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold">Xuất file .json</button>
+                </div>
               </div>
               <button id="btn-builder-clear" type="button" class="w-full h-9 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50">Xóa toàn bộ khung vùng</button>
             </div>
@@ -617,9 +674,13 @@
               <h3 class="font-bold text-slate-900 text-base">Thư viện mẫu phiếu (3 mẫu chuẩn + mẫu tự thiết kế)</h3>
               <p class="text-xs text-slate-500">Hiển thị tọa độ chuẩn hóa bao gồm cả hiệu chỉnh Debug Grid đã lưu.</p>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <select id="preview-template-select" class="h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm font-medium"></select>
-              <button id="btn-delete-custom-tpl" type="button" class="hidden h-10 px-3 rounded-xl border border-rose-200 text-rose-600 text-xs font-semibold">Xóa mẫu</button>
+              <button id="btn-preview-export-pdf" type="button" class="h-9 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">PDF A4</button>
+              <button id="btn-preview-export-docx" type="button" class="h-9 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">Word</button>
+              <button id="btn-preview-export-png" type="button" class="h-9 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold">PNG</button>
+              <button id="btn-preview-export-json" type="button" class="h-9 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold">JSON</button>
+              <button id="btn-delete-custom-tpl" type="button" class="hidden h-9 px-3 rounded-lg border border-rose-200 text-rose-600 text-xs font-semibold">Xóa mẫu</button>
             </div>
           </div>
 
