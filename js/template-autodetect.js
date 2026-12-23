@@ -600,7 +600,7 @@ function classifyGridCluster(g, allClusters) {
       type: 'short_answer_grid',
       section: 'part3',
       uncertain: !topSparse,
-      reason: topSparse ? '12 hàng có dấu "-" và ","' : '12 hàng dạng trả lời ngắn (cần kiểm tra)'
+      reason: topSparse ? '12 hàng có ký tự dấu "-" và ","' : '12 hàng dạng trả lời ngắn (vui lòng kiểm tra lại)'
     };
   }
 
@@ -611,7 +611,7 @@ function classifyGridCluster(g, allClusters) {
       type: 'true_false_cluster',
       section: 'part2',
       uncertain: !uniform4,
-      reason: 'Cụm 4 ý a-d × cặp Đúng/Sai'
+      reason: 'Cụm 4 ý (a–d) × 2 cột Đúng/Sai'
     };
   }
 
@@ -634,7 +634,7 @@ function classifyGridCluster(g, allClusters) {
         return { type: 'mcq_grid', section: 'part1', uncertain: false, reason: 'Khối 10 câu × 4 lựa chọn ABCD' };
       }
       // 4 cột nằm đơn lẻ ở góc trên -> có thể là Mã đề 4 chữ số
-      return { type: 'vertical_digits', section: 'examCode', uncertain: true, reason: 'Lưới 10×4 ở đầu trang (SBD/Mã đề hay Phần I?)' };
+      return { type: 'vertical_digits', section: 'examCode', uncertain: true, reason: 'Lưới 10×4 ở đầu trang — vui lòng xác nhận là SBD, Mã đề hay Phần I' };
     }
   }
 
@@ -649,14 +649,14 @@ function classifyGridCluster(g, allClusters) {
       type: 'vertical_digits',
       section: cols >= 5 ? 'sbd' : 'examCode',
       uncertain: true,
-      reason: `Lưới ${rows}×${cols} chưa rõ vị trí`
+      reason: `Lưới ${rows}×${cols} chưa xác định rõ phần — vui lòng chọn loại vùng phù hợp`
     };
   }
   return {
     type: 'mcq_grid',
     section: 'part1',
     uncertain: true,
-    reason: `Cụm ${rows}×${cols} cần giáo viên xác nhận loại vùng`
+    reason: `Cụm ${rows}×${cols} cần xác nhận loại vùng trước khi lưu`
   };
 }
 
@@ -811,7 +811,7 @@ export function buildDetectedRegionsFromBubbles(bubbles) {
       id: `auto_reg_${idx + 1}_${Date.now().toString(36).slice(-3)}`,
       type: g.type,
       section: g.section,
-      label: `${g.section.toUpperCase()} #${idx + 1}`,
+      label: `${({ sbd: 'Số báo danh', examCode: 'Mã đề', part1: 'Phần I', part2: 'Phần II', part3: 'Phần III' }[g.section] || g.section)} #${idx + 1}`,
       x: Number(clamp01(g.minX).toFixed(4)),
       y: Number(clamp01(g.minY).toFixed(4)),
       w: Number(Math.max(0.02, g.w).toFixed(4)),

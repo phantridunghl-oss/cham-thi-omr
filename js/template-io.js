@@ -1,13 +1,13 @@
 /**
  * js/template-io.js
- * Xuất / Nhập mẫu phiếu OMR 100% Offline:
- * - Xuất PDF A4 đúng tỉ lệ (210×297 mm) có đủ 4 ô vuông đen định vị góc (jsPDF offline)
- * - Xuất Word (.docx) A4 đúng tỉ lệ có đủ 4 ô vuông đen định vị góc (docx offline)
- * - Xuất PNG độ phân giải cao (1414×2000) có đủ 4 ô vuông đen định vị góc
- * - Xuất JSON chuẩn (giữ nguyên tọa độ customBubbles nếu có)
- * - Xuất bản in có đóng dấu thêm 4 ô vuông đen định vị cho mẫu tải từ mạng bị thiếu góc
- * - Nhập PDF nhiều trang (chọn trang) bằng pdf.js offline
- * - Phát hiện file .doc / .docx để hướng dẫn lưu PDF trước khi nhập
+ * Xuất / Nhập mẫu phiếu ngoại tuyến 100%:
+ * - Xuất PDF A4 đúng tỉ lệ (210×297 mm) có đủ 4 ô vuông đen định vị góc (jsPDF ngoại tuyến)
+ * - Xuất Word (.docx) A4 đúng tỉ lệ có đủ 4 ô vuông đen định vị góc (docx ngoại tuyến)
+ * - Xuất ảnh PNG độ phân giải cao (1414×2000) có đủ 4 ô vuông đen định vị góc
+ * - Xuất tệp JSON chuẩn (giữ nguyên tọa độ customBubbles nếu có)
+ * - Xuất bản in có bổ sung 4 ô vuông đen định vị góc cho mẫu tải ngoài bị thiếu góc
+ * - Nhập tệp PDF nhiều trang (cho phép chọn trang) bằng pdf.js ngoại tuyến
+ * - Phát hiện tệp .doc / .docx để hướng dẫn lưu sang PDF trước khi nhập
  */
 
 import { generateBubbleCoordinates } from './templates.js';
@@ -16,6 +16,22 @@ const A4_W_MM = 210;
 const A4_H_MM = 297;
 const FID_MARGIN_MM = 10;
 const FID_SIZE_MM = 8;
+
+const SECTION_LABELS_VI = {
+  sbd: 'SỐ BÁO DANH',
+  examCode: 'MÃ ĐỀ',
+  part1: 'PHẦN I (ABCD)',
+  part2: 'PHẦN II (ĐÚNG / SAI)',
+  part3: 'PHẦN III (TRẢ LỜI NGẮN)'
+};
+
+const SECTION_LABELS_ASCII = {
+  sbd: 'SO BAO DANH',
+  examCode: 'MA DE',
+  part1: 'PHAN I (ABCD)',
+  part2: 'PHAN II (DUNG / SAI)',
+  part3: 'PHAN III (TRA LOI NGAN)'
+};
 
 export function isWordDocumentFile(file) {
   if (!file) return false;
@@ -95,18 +111,28 @@ export function renderTemplatePrintableCanvas(template, { width = 1414, height =
     ctx.fillRect(Math.round(fx), Math.round(fy), fidW, fidH);
   });
 
-  // Tiêu đề phiếu ở góc trên trái (tránh đè lên vùng SBD/Mã đề)
-  ctx.fillStyle = '#0f172a';
-  ctx.font = `bold ${Math.round(width * 0.022)}px sans-serif`;
-  ctx.fillText('PHIẾU TRẢ LỜI TRẮC NGHIỆM', padX + 48, padY + 34);
-  ctx.font = `${Math.round(width * 0.013)}px sans-serif`;
-  ctx.fillStyle = '#475569';
-  ctx.fillText(`Mẫu: ${template.name || template.id} (${template.paperSize || 'A4'})`, padX + 48, padY + 60);
-  ctx.fillText('Họ và tên: ..................................................   Lớp: ..............', padX + 48, padY + 90);
-
   const layout = generateBubbleCoordinates(template);
 
-  // Vẽ khung mờ + nhãn vùng
+  // Tính giới hạn bề rộng tối đa cho tiêu đề ở góc trên trái để không bao giờ đè lên vùng SBD/Mã đề
+  let headerMaxW = Math.round(innerW * 0.56);
+  for (const box of Object.values(layout.sectionBoxes || {})) {
+    if (box.y0 < 0.14 && box.x0 > 0.25) {
+      headerMaxW = Math.min(headerMaxW, Math.max(260, Math.round(box.x0 * innerW - 64)));
+    }
+  }
+
+  // Tiêu đề phiếu ở góc trên trái
+  ctx.fillStyle = '#0f172a';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = `bold ${Math.round(width * 0.021)}px sans-serif`;
+  ctx.fillText('PHIẾU TRẢ LỜI TRẮC NGHIỆM', padX + 48, padY + 34, headerMaxW);
+  ctx.font = `${Math.round(width * 0.0125)}px sans-serif`;
+  ctx.fillStyle = '#475569';
+  ctx.fillText(`Mẫu phiếu: ${template.name || template.id} (${template.paperSize || 'A4'})`, padX + 48, padY + 60, headerMaxW);
+  ctx.fillText('Họ và tên: .........................................   Lớp: ............', padX + 48, padY + 88, headerMaxW);
+
+  // Vẽ khung mờ và nhãn vùng
   for (const [secKey, box] of Object.entries(layout.sectionBoxes || {})) {
     const bx = padX + box.x0 * innerW;
     const by = padY + box.y0 * innerH;
@@ -117,15 +143,9 @@ export function renderTemplatePrintableCanvas(template, { width = 1414, height =
     ctx.strokeRect(bx, by, bw, bh);
 
     ctx.fillStyle = '#0f172a';
-    ctx.font = `bold ${Math.round(width * 0.0115)}px sans-serif`;
-    const labelMap = {
-      sbd: 'SỐ BÁO DANH',
-      examCode: 'MÃ ĐỀ',
-      part1: 'PHẦN I (ABCD)',
-      part2: 'PHẦN II (ĐÚNG / SAI)',
-      part3: 'PHẦN III (TRẢ LỜI NGẮN)'
-    };
-    ctx.fillText(labelMap[secKey] || secKey.toUpperCase(), bx + 4, Math.max(padY + 14, by - 6));
+    ctx.font = `bold ${Math.round(width * 0.011)}px sans-serif`;
+    const labelText = SECTION_LABELS_VI[secKey] || secKey.toUpperCase();
+    ctx.fillText(labelText, bx + 4, Math.max(padY + 14, by - 6), Math.max(80, bw - 4));
   }
 
   // Vẽ từng ô tròn chuẩn xác tuyệt đối theo hệ tọa độ chuẩn hóa
@@ -144,7 +164,7 @@ export function renderTemplatePrintableCanvas(template, { width = 1414, height =
     ctx.lineWidth = Math.max(1.8, width * 0.0016);
     ctx.stroke();
 
-    // Ký tự nhạt bên trong ô (đủ đọc cho học sinh, không làm tối ngưỡng OMR)
+    // Ký tự nhạt bên trong ô (đủ đọc cho thí sinh, không làm tối ngưỡng nhận diện)
     ctx.fillStyle = '#64748b';
     ctx.font = `600 ${Math.max(8, Math.round(r * 0.95))}px sans-serif`;
     ctx.fillText(String(b.value || ''), cx, cy + 0.5);
@@ -173,17 +193,17 @@ export function renderTemplatePrintableCanvas(template, { width = 1414, height =
 export async function exportTemplateToPNG(template) {
   const canvas = renderTemplatePrintableCanvas(template, { width: 1414, height: 2000 });
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-  if (!blob) throw new Error('Không thể kết xuất ảnh PNG.');
+  if (!blob) throw new Error('Không thể tạo ảnh PNG từ mẫu phiếu. Vui lòng thử lại.');
   triggerDownload(blob, `${safeName(template.name || template.id)}.png`);
 }
 
 /**
- * 2. Xuất mẫu phiếu dạng PDF A4 đúng tỉ lệ 1:1 (210×297 mm) bằng jsPDF offline.
+ * 2. Xuất mẫu phiếu dạng PDF A4 đúng tỉ lệ 1:1 (210×297 mm) bằng jsPDF ngoại tuyến.
  */
 export function exportTemplateToPDF(template) {
   const jsPDFCtor = window.jspdf?.jsPDF;
   if (!jsPDFCtor) {
-    throw new Error('Thư viện jsPDF chưa sẵn sàng. Hãy tải lại trang.');
+    throw new Error('Chức năng xuất PDF chưa tải xong. Vui lòng tải lại trang và thử lại.');
   }
 
   const doc = new jsPDFCtor({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -199,19 +219,27 @@ export function exportTemplateToPDF(template) {
   doc.rect(FID_MARGIN_MM, A4_H_MM - FID_MARGIN_MM - FID_SIZE_MM, FID_SIZE_MM, FID_SIZE_MM, 'F');
   doc.rect(A4_W_MM - FID_MARGIN_MM - FID_SIZE_MM, A4_H_MM - FID_MARGIN_MM - FID_SIZE_MM, FID_SIZE_MM, FID_SIZE_MM, 'F');
 
-  // Tiêu đề phiếu (ASCII-safe cho font mặc định jsPDF, hoặc nhúng ảnh header nếu cần)
+  const layout = generateBubbleCoordinates(template);
+
+  // Giới hạn chiều rộng tiêu đề để tránh chạm khung SBD/Mã đề ở góc trên phải
+  let headerMaxMm = innerW * 0.56;
+  for (const box of Object.values(layout.sectionBoxes || {})) {
+    if (box.y0 < 0.14 && box.x0 > 0.25) {
+      headerMaxMm = Math.min(headerMaxMm, Math.max(45, box.x0 * innerW - 8));
+    }
+  }
+
+  // Tiêu đề phiếu (ASCII chuẩn cho font mặc định của jsPDF)
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.text('PHIEU TRA LOI TRAC NGHIEM OMR', padX + 4, padY + 5);
+  doc.setFontSize(11.5);
+  doc.text('PHIEU TRA LOI TRAC NGHIEM', padX + 5, padY + 5, { maxWidth: headerMaxMm });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.2);
   doc.setTextColor(71, 85, 105);
   const asciiTitle = safeName(template.name || template.id).replace(/_/g, ' ');
-  doc.text(`Mau: ${asciiTitle} (${template.paperSize || 'A4'})`, padX + 4, padY + 10);
-  doc.text('Ho va ten: ...........................................   Lop: ............', padX + 4, padY + 15);
-
-  const layout = generateBubbleCoordinates(template);
+  doc.text(`Mau phieu: ${asciiTitle} (${template.paperSize || 'A4'})`, padX + 5, padY + 10, { maxWidth: headerMaxMm });
+  doc.text('Ho va ten: .....................................  Lop: ..........', padX + 5, padY + 15, { maxWidth: headerMaxMm });
 
   // Vẽ khung vùng
   doc.setDrawColor(148, 163, 184);
@@ -223,9 +251,10 @@ export function exportTemplateToPDF(template) {
     const bh = (box.y1 - box.y0) * innerH;
     doc.rect(bx, by, bw, bh, 'S');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
+    doc.setFontSize(7.2);
     doc.setTextColor(15, 23, 42);
-    doc.text(secKey.toUpperCase(), bx + 1, Math.max(padY + 3, by - 1.2));
+    const pdfLabel = SECTION_LABELS_ASCII[secKey] || secKey.toUpperCase();
+    doc.text(pdfLabel, bx + 1, Math.max(padY + 3, by - 1.2));
   }
 
   // Vẽ từng ô tròn vector đúng tỉ lệ mm
@@ -258,12 +287,12 @@ export function exportTemplateToPDF(template) {
 }
 
 /**
- * 3. Xuất mẫu phiếu dạng Word (.docx) A4 đúng tỉ lệ có đủ 4 ô vuông đen định vị (docx offline).
+ * 3. Xuất mẫu phiếu dạng Word (.docx) A4 đúng tỉ lệ có đủ 4 ô vuông đen định vị (docx ngoại tuyến).
  */
 export async function exportTemplateToDOCX(template) {
   const docxLib = window.docx;
   if (!docxLib || !docxLib.Document || !docxLib.Packer) {
-    throw new Error('Thư viện docx chưa sẵn sàng. Hãy tải lại trang.');
+    throw new Error('Chức năng xuất Word (.docx) chưa tải xong. Vui lòng tải lại trang và thử lại.');
   }
 
   const canvas = renderTemplatePrintableCanvas(template, { width: 1414, height: 2000 });
@@ -302,7 +331,7 @@ export async function exportTemplateToDOCX(template) {
 }
 
 /**
- * 4. Xuất JSON mẫu phiếu chuẩn để nhập lại chính xác 100%.
+ * 4. Xuất tệp JSON mẫu phiếu chuẩn để nhập lại chính xác 100%.
  */
 export function exportTemplateToJSON(template) {
   const blob = new Blob([JSON.stringify(template, null, 2)], { type: 'application/json' });
@@ -310,7 +339,7 @@ export function exportTemplateToJSON(template) {
 }
 
 /**
- * 5. Đóng dấu thêm 4 ô vuông đen định vị vào ảnh/mẫu tải trên mạng bị thiếu góc
+ * 5. Đóng dấu bổ sung 4 ô vuông đen định vị vào ảnh/mẫu tải ngoài bị thiếu góc
  *    và xuất PDF hoặc PNG A4 sẵn sàng in.
  */
 export function createStampedFiducialCanvas(sourceImgOrCanvas, { width = 1414, height = 2000 } = {}) {
@@ -346,7 +375,9 @@ export function createStampedFiducialCanvas(sourceImgOrCanvas, { width = 1414, h
 
 export function exportStampedFiducialPDF(sourceImgOrCanvas, title = 'mau-phieu-co-dinh-vi') {
   const jsPDFCtor = window.jspdf?.jsPDF;
-  if (!jsPDFCtor) throw new Error('Thư viện jsPDF chưa sẵn sàng.');
+  if (!jsPDFCtor) {
+    throw new Error('Chức năng xuất PDF chưa tải xong. Vui lòng tải lại trang và thử lại.');
+  }
   const stamped = createStampedFiducialCanvas(sourceImgOrCanvas, { width: 1414, height: 2000 });
   const dataUrl = stamped.toDataURL('image/jpeg', 0.94);
   const doc = new jsPDFCtor({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -357,17 +388,17 @@ export function exportStampedFiducialPDF(sourceImgOrCanvas, title = 'mau-phieu-c
 export async function exportStampedFiducialPNG(sourceImgOrCanvas, title = 'mau-phieu-co-dinh-vi') {
   const stamped = createStampedFiducialCanvas(sourceImgOrCanvas, { width: 1414, height: 2000 });
   const blob = await new Promise((resolve) => stamped.toBlob(resolve, 'image/png'));
-  if (!blob) throw new Error('Không thể tạo ảnh PNG có dấu định vị.');
+  if (!blob) throw new Error('Không thể tạo ảnh PNG có dấu định vị góc. Vui lòng thử lại.');
   triggerDownload(blob, `${safeName(title)}_4_goc_dinh_vi.png`);
 }
 
 /**
- * 6. Đọc file PDF (1 hoặc nhiều trang) bằng pdf.js offline và kết xuất trang bất kỳ ra Canvas/Image.
+ * 6. Đọc tệp PDF (1 hoặc nhiều trang) bằng pdf.js ngoại tuyến và kết xuất trang bất kỳ ra Canvas/Image.
  */
 export async function loadPdfForTemplateImport(file) {
   const pdfjsLib = window.pdfjsLib;
   if (!pdfjsLib) {
-    throw new Error('Thư viện pdf.js chưa sẵn sàng. Hãy tải lại trang.');
+    throw new Error('Chức năng đọc tệp PDF chưa tải xong. Vui lòng tải lại trang và thử lại.');
   }
   if (pdfjsLib.GlobalWorkerOptions) {
     pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.js';

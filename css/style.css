@@ -1,6 +1,6 @@
 /* ==========================================================================
-   OMR Grader PWA - Minimalist Vietnamese UI Styles
-   Tối ưu thao tác 1 tay trên điện thoại & màn hình lớn trên PC
+   Ứng dụng Chấm Thi OMR — Kiểu dáng giao diện tối giản, chuẩn tiếng Việt
+   Tối ưu thao tác một tay trên điện thoại và màn hình rộng trên máy tính
    ========================================================================== */
 
 :root {
@@ -12,14 +12,29 @@
   --border-subtle: #e2e8f0;
   --text-main: #0f172a;
   --text-muted: #64748b;
-  --header-height: 60px;
+  --header-height: 64px;
   --nav-bottom-height: 68px;
+
+  /* Phân tầng z-index rõ ràng, tránh đè lớp giữa bảng, thanh điều hướng, hộp thoại và thông báo */
+  --z-sticky-cell: 10;
+  --z-header: 30;
+  --z-nav: 40;
+  --z-modal: 50;
+  --z-banner: 60;
+  --z-toast: 70;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 html {
   -webkit-tap-highlight-color: transparent;
   scroll-behavior: smooth;
-  /* Đảm bảo khi cuộn hoặc focus ô nhập trên điện thoại không bao giờ bị thanh header che khuất */
+  overflow-x: hidden;
+  /* Khi cuộn hoặc chạm vào ô nhập trên điện thoại không bị thanh tiêu đề che khuất */
   scroll-padding-top: calc(var(--header-height) + env(safe-area-inset-top, 0px) + 1.25rem);
 }
 
@@ -27,31 +42,68 @@ body {
   background-color: var(--surface-bg);
   color: var(--text-main);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.5;
   overscroll-behavior-y: contain;
+  overflow-x: hidden;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
 }
 
-/* Header tương thích tai thỏ / Dynamic Island trên mọi dòng điện thoại */
+/* Đảm bảo mọi phần tử con trong flex/grid có thể co giãn và tự xuống dòng, không tràn ngang */
+h1,
+h2,
+h3,
+h4,
+p,
+li,
+label,
+td,
+th {
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+/* Nút bấm và nhãn đóng vai trò nút: cho phép tự xuống dòng nếu tiếng Việt dài trên màn hình hẹp */
+button,
+label.btn-wrap,
+[role="button"] {
+  line-height: 1.35;
+}
+
+/* Header tương thích vùng khuyết màn hình (tai thỏ / Dynamic Island) */
 .app-sticky-header {
+  z-index: var(--z-header);
   padding-top: env(safe-area-inset-top, 0px);
   min-height: calc(var(--header-height) + env(safe-area-inset-top, 0px));
 }
 
-/* Khoảng đệm trên & dưới an toàn cho nội dung chính */
+.app-sidebar {
+  z-index: var(--z-nav);
+}
+
+/* Khoảng đệm an toàn trên & dưới cho nội dung chính */
 .main-content-safe {
-  padding-top: 1.5rem;
-  padding-bottom: calc(var(--nav-bottom-height) + env(safe-area-inset-bottom, 0px) + 1.5rem);
+  padding-top: 1.25rem;
+  padding-bottom: calc(var(--nav-bottom-height) + env(safe-area-inset-bottom, 0px) + 2rem);
 }
 
 @media (min-width: 1024px) {
   .main-content-safe {
     padding-top: 1.75rem;
-    padding-bottom: 2.5rem;
+    padding-bottom: 2.75rem;
   }
 }
 
 .bottom-nav-bar {
-  height: calc(var(--nav-bottom-height) + env(safe-area-inset-bottom, 0px));
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  z-index: var(--z-nav);
+  min-height: calc(var(--nav-bottom-height) + env(safe-area-inset-bottom, 0px));
+  padding-top: 0.35rem;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.35rem);
+}
+
+.bottom-nav-bar .nav-tab-btn {
+  padding: 0.25rem 0.25rem;
+  line-height: 1.2;
 }
 
 .tab-panel {
@@ -90,18 +142,22 @@ body {
   }
 }
 
+/* Ô tròn chọn đáp án (A/B/C/D, Đ/S) */
 .bubble-btn {
   min-width: 2.35rem;
   min-height: 2.35rem;
+  padding: 0.25rem;
   border-radius: 9999px;
   border: 1.5px solid #cbd5e1;
   background-color: #ffffff;
   color: #334155;
   font-size: 0.875rem;
   font-weight: 600;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   transition: all 120ms ease;
   touch-action: manipulation;
   user-select: none;
@@ -126,6 +182,12 @@ body {
   box-shadow: 0 2px 6px rgba(225, 29, 72, 0.25);
 }
 
+/* Thanh cuộn mảnh, tách bạch khỏi nội dung */
+.thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
 .thin-scrollbar::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -140,12 +202,37 @@ body {
   border-radius: 9999px;
 }
 
+/* Cột cố định bên trái trong bảng điểm — không bị dữ liệu cuộn ngang đè lên */
+.sticky-table-col {
+  position: sticky;
+  left: 0;
+  z-index: var(--z-sticky-cell);
+  box-shadow: 1px 0 0 #e2e8f0;
+}
+
+thead .sticky-table-col {
+  z-index: calc(var(--z-sticky-cell) + 2);
+}
+
+/* Thông báo nhanh (Toast) & Banner cập nhật — luôn nổi trên modal và tự xuống dòng gọn trên điện thoại */
 .toast-container {
-  bottom: calc(var(--nav-bottom-height) + env(safe-area-inset-bottom, 0px) + 0.75rem);
+  z-index: var(--z-toast);
+  bottom: calc(var(--nav-bottom-height) + env(safe-area-inset-bottom, 0px) + 0.85rem);
+  max-width: calc(100vw - 2rem);
+  width: max-content;
+  text-align: center;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-wrap: break-word;
 }
 
 .update-banner-pos {
-  bottom: calc(var(--nav-bottom-height) + env(safe-area-inset-bottom, 0px) + 0.75rem);
+  z-index: var(--z-banner);
+  bottom: calc(var(--nav-bottom-height) + env(safe-area-inset-bottom, 0px) + 0.85rem);
+  max-width: calc(100vw - 1.5rem);
+  text-align: center;
+  white-space: normal;
+  line-height: 1.35;
 }
 
 @media (min-width: 1024px) {
@@ -161,11 +248,16 @@ input[type="number"].no-spinner::-webkit-outer-spin-button {
   margin: 0;
 }
 
+input[type="number"].no-spinner {
+  -moz-appearance: textfield;
+}
+
 .dropzone-active {
   border-color: #0f766e !important;
   background-color: #f0fdfa !important;
 }
 
+/* Khung xem trước camera */
 .camera-stage {
   position: relative;
   width: 100%;
@@ -185,12 +277,29 @@ input[type="number"].no-spinner::-webkit-outer-spin-button {
   object-fit: cover;
 }
 
+/* Nhãn trạng thái trong khung camera: tự xuống dòng khi thông báo dài trên màn hình nhỏ */
+.camera-status-pill {
+  max-width: calc(100% - 1.5rem);
+  width: max-content;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.35;
+  z-index: 5;
+}
+
 #result-overlay-canvas {
   cursor: crosshair;
   touch-action: manipulation;
+  display: block;
+  height: auto;
 }
 
-/* Tối ưu cảm ứng tức thì trên điện thoại (iOS Safari & Android Chrome) */
+#builder-canvas {
+  display: block;
+  height: auto;
+}
+
+/* Tối ưu phản hồi chạm tức thì trên điện thoại (iOS Safari & Android Chrome) */
 button,
 a,
 label,
@@ -202,19 +311,100 @@ input[type="radio"] {
   cursor: pointer;
 }
 
+/* Hộp thoại (Modal) — căn giữa an toàn, hỗ trợ cuộn khi màn hình thấp, nền mờ chuẩn */
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: var(--z-modal);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1rem;
+  padding: max(0.75rem, env(safe-area-inset-top, 0px)) 0.75rem max(0.75rem, env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 }
 
-/* Đảm bảo mọi phần tử/modal có lớp .hidden luôn ẩn tuyệt đối và không bao giờ phủ lớp chặn chạm */
+@media (min-width: 640px) {
+  .modal-backdrop {
+    padding: 1.25rem;
+  }
+}
+
+/* Đảm bảo mọi phần tử/modal có lớp .hidden luôn ẩn tuyệt đối và không chắn thao tác chạm */
 .hidden,
 [hidden] {
   display: none !important;
   pointer-events: none !important;
+}
+
+/* Thẻ mở rộng hướng dẫn chi tiết (native <details> / <summary>) */
+.guide-accordion {
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.75rem;
+  background-color: #ffffff;
+  overflow: hidden;
+  transition: border-color 150ms ease;
+}
+
+.guide-accordion[open] {
+  border-color: #99f6e4;
+  box-shadow: 0 1px 3px rgba(15, 118, 110, 0.08);
+}
+
+.guide-accordion > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.7rem 0.85rem;
+  font-weight: 700;
+  font-size: 0.8125rem;
+  color: var(--text-main);
+  line-height: 1.35;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.guide-accordion > summary::-webkit-details-marker {
+  display: none;
+}
+
+.guide-accordion > summary .guide-chevron {
+  flex-shrink: 0;
+  color: #64748b;
+  transition: transform 160ms ease;
+}
+
+.guide-accordion[open] > summary .guide-chevron {
+  transform: rotate(180deg);
+  color: var(--brand-primary);
+}
+
+.guide-accordion > summary:hover {
+  background-color: #f8fafc;
+}
+
+.guide-accordion[open] > summary {
+  background-color: var(--brand-soft);
+  border-bottom: 1px solid #ccfbf1;
+}
+
+.guide-accordion-body {
+  padding: 0.7rem 0.85rem 0.8rem;
+  font-size: 0.75rem;
+  line-height: 1.55;
+  color: #334155;
+}
+
+.guide-accordion-body ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  list-style-type: disc;
+}
+
+.guide-accordion-body li + li {
+  margin-top: 0.35rem;
 }

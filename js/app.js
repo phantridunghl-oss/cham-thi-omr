@@ -61,16 +61,16 @@ import {
 } from './template-io.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.4.3';
-export const APP_VERSION_LABEL = 'v2.4.3 (Auto-Detect)';
+export const APP_VERSION = 'v2.7.1';
+export const APP_VERSION_LABEL = 'v2.7.1';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
 
 const TAB_TITLES = {
   exams: 'Kỳ thi & Đáp án',
-  scan: 'Chấm bài',
-  templates: 'Thiết kế mẫu phiếu',
+  scan: 'Chấm điểm',
+  templates: 'Mẫu phiếu',
   scores: 'Bảng điểm'
 };
 
@@ -192,6 +192,81 @@ let stableStartTime = null;
 let lastStableCorners = null;
 let autoCaptureCooldownUntil = 0;
 let isCapturingNow = false;
+let cameraPaused = false;          // đang xem bài chấm, tạm ngưng nhận diện
+let waitForSheetRemoval = false;   // chống chấm lặp cùng một tờ phiếu
+let sheetGoneSince = null;
+const AFTER_SCAN_KEY = 'omr_after_scan';
+let dupPending = null;
+let wakeLock = null;
+
+async function keepScreenOn() {
+  try {
+    if (!wakeLock || wakeLock.released) wakeLock = await navigator.wakeLock?.request('screen');
+  } catch {}
+}
+
+// Trả về lý do nếu khung hình quá tối hoặc mờ (chỉ chặn tự chụp, nút chụp tay vẫn dùng được)
+function frameProblem(video) {
+  const w = 320;
+  const h = Math.round((w * video.videoHeight) / video.videoWidth);
+  if (!h) return null;
+  cameraSampleCanvas.width = w;
+  cameraSampleCanvas.height = h;
+  const ctx = cameraSampleCanvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(video, 0, 0, w, h);
+  const px = ctx.getImageData(0, 0, w, h).data;
+  const g = new Float32Array(w * h);
+  let light = 0;
+  for (let i = 0; i < g.length; i++) {
+    g[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+    light += g[i];
+  }
+  if (light / g.length < 60) return 'Ánh sáng quá tối — hãy bật thêm đèn rồi giữ yên';
+  let sum = 0, sq = 0, n = 0;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w];
+      sum += l; sq += l * l; n++;
+    }
+  }
+  return sq / n - (sum / n) ** 2 < 60 ? 'Ảnh đang bị mờ — hãy giữ chắc tay để lấy nét' : null;
+}
+
+function updateScanCount() {
+  const el = document.getElementById('scan-count');
+  if (!el) return;
+  const exam = getActiveExam();
+  const results = exam?.results || [];
+  const norm = (s) => String(s || '').trim().replace(/^0+/, '');
+  const done = new Set(results.map((r) => norm(r.sbd)));
+  const classes = new Map();
+  (exam?.roster || []).forEach((st) => {
+    const key = st.className || 'Cả lớp';
+    const c = classes.get(key) || { done: 0, total: 0 };
+    c.total++;
+    if (done.has(norm(st.sbd))) c.done++;
+    classes.set(key, c);
+  });
+  el.textContent = classes.size
+    ? `Đã chấm: ${[...classes].map(([k, c]) => `${k} ${c.done}/${c.total}`).join(', ')}`
+    : `Đã chấm: ${results.length} bài`;
+}
+
+function resolveDuplicate(choice) {
+  if (!dupPending) return;
+  const { record, oldIds } = dupPending;
+  dupPending = null;
+  document.getElementById('dup-prompt').classList.add('hidden');
+  cameraPaused = false;
+  if (choice === 'new') deleteResults(oldIds);
+  if (choice === 'old') {
+    deleteResults([record.id]);
+    document.getElementById('btn-last-result').classList.add('hidden');
+    return;
+  }
+  finishCameraGrade(record);
+}
 
 // ============================================================================
 // 1. TRẠNG THÁI KHỞI TẠO TRỐNG TRUNG TÍNH & LOCALSTORAGE
@@ -261,7 +336,7 @@ function saveState() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (err) {
-    showToast('Bộ nhớ localStorage gần đầy. Hãy xuất file sao lưu (.json).');
+    showToast('Bộ nhớ trình duyệt gần đầy. Vui lòng bấm "Sao lưu" để tải tệp dự phòng (.json) và xóa bớt kỳ thi cũ.');
     console.error(err);
   }
 }
@@ -370,7 +445,7 @@ function updateNetworkBadge() {
   }
   if (mobile) {
     mobile.innerHTML = online
-      ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Offline OK'
+      ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Sẵn sàng'
       : '<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Ngoại tuyến';
   }
 }
@@ -621,7 +696,7 @@ function renderAnswerKeysSection(exam) {
   pillsEl.innerHTML = codes.length === 0
     ? '<span class="text-xs text-slate-400">Hãy thêm ít nhất 1 mã đề (VD: 101)</span>'
     : codes
-        .map((code) => `<button type="button" data-code="${escapeHtml(code)}" class="code-pill-btn h-9 px-3.5 rounded-xl text-xs font-mono font-bold transition ${code === activeCode ? 'bg-brand-700 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Mã ${escapeHtml(code)}</button>`)
+        .map((code) => `<button type="button" data-code="${escapeHtml(code)}" class="code-pill-btn min-h-[2.25rem] px-3.5 py-1.5 rounded-xl text-xs font-mono font-bold transition ${code === activeCode ? 'bg-brand-700 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Mã ${escapeHtml(code)}</button>`)
         .join('');
 
   const container = document.getElementById('answer-editor-container');
@@ -643,7 +718,7 @@ function renderAnswerKeysSection(exam) {
         .join('');
       items.push(`<div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-100 bg-slate-50/50"><span class="text-xs font-bold text-slate-600 w-10">C.${q}</span><div class="flex items-center gap-1.5">${btns}</div></div>`);
     }
-    html += `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3"><div class="flex items-center justify-between"><h4 class="font-bold text-slate-900 text-sm">Phần I — Trắc nghiệm ABCD (${cfg.part1.activeCount} câu)</h4><span class="text-xs text-slate-500">${cfg.part1.pointsPerQuestion} đ/câu</span></div><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">${items.join('')}</div></div>`;
+    html += `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3"><div class="flex flex-wrap items-center justify-between gap-2"><h4 class="font-bold text-slate-900 text-sm">Phần I — Trắc nghiệm ABCD (${cfg.part1.activeCount} câu)</h4><span class="text-xs text-slate-500">${cfg.part1.pointsPerQuestion} đ/câu</span></div><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">${items.join('')}</div></div>`;
   }
 
   if (cfg.part2.activeCount > 0) {
@@ -658,7 +733,7 @@ function renderAnswerKeysSection(exam) {
         .join('');
       cards.push(`<div class="rounded-xl border border-slate-200 p-3 bg-slate-50/40"><div class="text-xs font-bold text-slate-800 mb-2 pb-1 border-b border-slate-200">Câu ${q}</div><div class="divide-y divide-slate-100">${rows}</div></div>`);
     }
-    html += `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3"><div class="flex items-center justify-between"><h4 class="font-bold text-slate-900 text-sm">Phần II — Đúng / Sai (${cfg.part2.activeCount} câu)</h4><span class="text-xs text-slate-500">Lũy tiến: ${cfg.part2.progressivePoints[1]} / ${cfg.part2.progressivePoints[2]} / ${cfg.part2.progressivePoints[3]} / ${cfg.part2.progressivePoints[4]} đ</span></div><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">${cards.join('')}</div></div>`;
+    html += `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3"><div class="flex flex-wrap items-center justify-between gap-2"><h4 class="font-bold text-slate-900 text-sm">Phần II — Đúng / Sai (${cfg.part2.activeCount} câu)</h4><span class="text-xs text-slate-500">Thang lũy tiến: ${cfg.part2.progressivePoints[1]} / ${cfg.part2.progressivePoints[2]} / ${cfg.part2.progressivePoints[3]} / ${cfg.part2.progressivePoints[4]} đ</span></div><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">${cards.join('')}</div></div>`;
   }
 
   if (cfg.part3.activeCount > 0) {
@@ -671,7 +746,7 @@ function renderAnswerKeysSection(exam) {
         : '<span class="text-slate-400">VD: -2,5</span>';
       inputs.push(`<div class="rounded-xl border border-slate-200 p-3 bg-slate-50/50 space-y-1.5"><div class="flex items-center justify-between"><label class="text-xs font-bold text-slate-700">Câu ${q}</label><span class="text-[11px] font-mono" id="p3-hint-${q}">${hint}</span></div><input type="text" data-p3-q="${q}" value="${escapeHtml(rawVal)}" maxlength="12" placeholder="Nhập số (- và ,)" class="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white font-mono text-sm font-semibold"></div>`);
     }
-    html += `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3"><div class="flex items-center justify-between"><h4 class="font-bold text-slate-900 text-sm">Phần III — Trả lời ngắn (${cfg.part3.activeCount} câu)</h4><span class="text-xs text-slate-500">${cfg.part3.pointsPerQuestion} đ/câu</span></div><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">${inputs.join('')}</div></div>`;
+    html += `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3"><div class="flex flex-wrap items-center justify-between gap-2"><h4 class="font-bold text-slate-900 text-sm">Phần III — Trả lời ngắn (${cfg.part3.activeCount} câu)</h4><span class="text-xs text-slate-500">${cfg.part3.pointsPerQuestion} đ/câu</span></div><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">${inputs.join('')}</div></div>`;
   }
 
   container.innerHTML = html || '<div class="text-sm text-slate-500 p-4">Số câu chấm hiện đang bằng 0.</div>';
@@ -773,7 +848,7 @@ async function handleScanMasterAnswerKey(file) {
 
   const statusEl = document.getElementById('scan-key-status');
   statusEl.classList.remove('hidden');
-  statusEl.textContent = 'Đang phân tích phiếu đáp án mẫu bằng lõi Pure JS Canvas 2D...';
+  statusEl.textContent = 'Đang nhận diện phiếu đáp án mẫu...';
 
   try {
     await ensureOpenCVLoaded();
@@ -817,8 +892,8 @@ async function handleScanMasterAnswerKey(file) {
     }, cfg);
   } catch (err) {
     console.error(err);
-    statusEl.textContent = `Không thể đọc phiếu đáp án: ${err.message || 'Lỗi xử lý ảnh'}`;
-    showToast('Lỗi khi quét phiếu đáp án mẫu.');
+    statusEl.textContent = `Không thể đọc phiếu đáp án mẫu: ${err.message || 'Ảnh chưa rõ nét'}. Vui lòng chụp lại đủ sáng và thấy đủ 4 ô vuông đen ở 4 góc.`;
+    showToast('Không đọc được phiếu đáp án mẫu. Vui lòng chụp ảnh rõ nét, đủ 4 góc định vị và thử lại.');
   }
 }
 
@@ -1040,42 +1115,42 @@ async function handleOcrAnswerKeyImage(file) {
   const textarea = document.getElementById('ocr-paste-textarea');
 
   wrap.classList.remove('hidden');
-  txt.textContent = 'Đang tải Tesseract.js qua CDN...';
+  txt.textContent = 'Đang tải bộ nhận diện chữ (OCR)...';
   pct.textContent = '5%';
   bar.style.width = '5%';
 
   try {
     const Tesseract = await loadTesseractCDN();
-    txt.textContent = 'Đang nhận dạng chữ trên ảnh bảng đáp án...';
+    txt.textContent = 'Đang nhận diện chữ trên ảnh bảng đáp án...';
     const result = await Tesseract.recognize(file, 'vie+eng', {
       logger: (m) => {
         if (m.status === 'recognizing text' && typeof m.progress === 'number') {
           const p = Math.max(10, Math.round(m.progress * 100));
           pct.textContent = `${p}%`;
           bar.style.width = `${p}%`;
-          txt.textContent = `Đang tách chữ bảng đáp án (${p}%)...`;
+          txt.textContent = `Đang nhận diện bảng đáp án (${p}%)...`;
         }
       }
     });
 
     const extracted = String(result?.data?.text || '').trim();
     if (!extracted) {
-      txt.textContent = 'Không nhận dạng được chữ rõ nét trên ảnh. Hãy chụp gần và đủ sáng hơn.';
+      txt.textContent = 'Không nhận diện được chữ rõ nét trên ảnh. Vui lòng chụp gần hơn, đủ ánh sáng và không bị nghiêng.';
       return;
     }
 
     textarea.value = extracted;
     pct.textContent = '100%';
     bar.style.width = '100%';
-    txt.textContent = 'Đã tách chữ thành công! Kiểm tra lại bên dưới rồi bấm "Áp dụng vào kỳ thi".';
+    txt.textContent = 'Đã nhận diện chữ thành công. Vui lòng kiểm tra lại bên dưới rồi bấm "Áp dụng vào kỳ thi".';
     updateOcrParsePreview();
     playBeep(false);
   } catch (err) {
     console.error(err);
-    txt.textContent = `Lỗi OCR: ${err.message || 'Không thể nhận dạng ảnh'}`;
+    txt.textContent = `Không thể nhận diện chữ: ${err.message || 'Vui lòng kiểm tra kết nối mạng và thử lại.'}`;
     pct.textContent = '0%';
     bar.style.width = '0%';
-    showToast('Không thể chạy OCR — hãy kiểm tra kết nối mạng.');
+    showToast('Không thể nhận diện chữ trên ảnh. Vui lòng kiểm tra kết nối mạng và thử lại.');
   }
 }
 
@@ -1088,7 +1163,7 @@ function applyOcrParsedKeys() {
   const parsed = parseSmartAnswerText(textarea.value, fallbackCode, exam.scoringConfig);
   const codes = Object.keys(parsed);
   if (codes.length === 0) {
-    showToast('Chưa có đáp án hợp lệ để áp dụng.');
+    showToast('Chưa nhận diện được đáp án hợp lệ. Vui lòng kiểm tra lại định dạng chuỗi đáp án.');
     return;
   }
 
@@ -1146,14 +1221,14 @@ function handleApplyExcelPaste() {
   const exam = getActiveExam();
   if (!exam) return;
   const rawText = document.getElementById('excel-paste-input').value.trim();
-  if (!rawText) return showToast('Vui lòng dán dữ liệu đáp án trước.');
+  if (!rawText) return showToast('Vui lòng dán nội dung đáp án vào khung trước khi áp dụng.');
 
   const mode = document.querySelector('input[name="paste-mode"]:checked')?.value || 'single';
   const cfg = exam.scoringConfig;
 
   if (mode === 'single') {
     const activeCode = getActiveExamCode(exam);
-    if (!activeCode) return showToast('Hãy thêm mã đề trước.');
+    if (!activeCode) return showToast('Vui lòng thêm ít nhất 1 mã đề trước khi nhập đáp án.');
     const tokens = rawText.split(/[\t\n\r\s;]+/).map((s) => s.trim()).filter(Boolean);
     exam.answerKeys[activeCode] = parseSingleCodeTokens(tokens, cfg);
     saveState();
@@ -1212,7 +1287,7 @@ function handleImportRoster() {
   const exam = getActiveExam();
   if (!exam) return;
   const raw = document.getElementById('roster-paste-input').value.trim();
-  if (!raw) return showToast('Vui lòng dán danh sách lớp trước.');
+  if (!raw) return showToast('Vui lòng dán danh sách thí sinh vào khung trước khi nhập.');
 
   const mapBySbd = new Map((exam.roster || []).map((st) => [st.sbd, st]));
   let added = 0;
@@ -1280,21 +1355,21 @@ function recomputeRecord(exam, record) {
 
   const smartWarnings = [];
   if (!singleMode && graded.status === 'MISSING_EXAM_CODE') {
-    smartWarnings.push(`SAI MÃ ĐỀ: Mã đề "${record.examCode || '(trống)'}" không tồn tại trong kỳ thi này.`);
+    smartWarnings.push(`Sai mã đề: Mã đề "${record.examCode || 'trống'}" chưa có đáp án trong kỳ thi này — hãy sửa lại mã đề hoặc bổ sung đáp án.`);
   }
   const dupCount = (exam.results || []).filter((r) => r.id !== record.id && r.sbd && r.sbd === record.sbd).length;
   if (dupCount > 0) {
-    smartWarnings.push(`TRÙNG SỐ BÁO DANH: SBD "${record.sbd}" bị trùng lặp trong bảng điểm.`);
+    smartWarnings.push(`Trùng số báo danh: SBD "${record.sbd}" đã xuất hiện trong bảng điểm — vui lòng kiểm tra và xóa bản thừa.`);
   }
   if (!record.fiducialsFound) {
-    smartWarnings.push('Không tìm đủ 4 ô vuông định vị góc — nên bật Debug Grid để kiểm tra độ khớp.');
+    smartWarnings.push('Chưa nhận diện đủ 4 ô vuông định vị góc — hãy bật Lưới căn chỉnh để kiểm tra độ khớp tọa độ.');
   }
   const doubleCount =
     Object.keys(record.doubleFlags?.part1 || {}).length +
     Object.keys(record.doubleFlags?.part2 || {}).length +
     Object.keys(record.doubleFlags?.part3 || {}).length;
   if (doubleCount > 0) {
-    smartWarnings.push(`Phát hiện ${doubleCount} vị trí bị tô đúp hoặc mờ (vòng màu cam).`);
+    smartWarnings.push(`Phát hiện ${doubleCount} vị trí tô đúp hoặc tô mờ (viền màu cam) — hãy bấm trực tiếp vào ô trên ảnh để xác nhận.`);
   }
 
   record.smartWarnings = smartWarnings;
@@ -1420,7 +1495,7 @@ function openManualCropModal(imgEl, sourceLabel, existingRecordId = null) {
   };
 
   if (sub) {
-    sub.textContent = `Ảnh "${sourceLabel}" chưa bắt đủ 4 góc — kéo 4 nút tròn vào 4 ô vuông đen rồi bấm Căn phẳng & Chấm ngay.`;
+    sub.textContent = `Ảnh "${sourceLabel}" chưa nhận diện đủ 4 góc định vị — hãy kéo 4 nút tròn vào đúng 4 ô vuông đen rồi bấm Căn phẳng & Chấm ngay.`;
   }
   modal.classList.remove('hidden');
   drawManualCropCanvas();
@@ -1479,7 +1554,7 @@ async function applyManualCropAndGrade() {
     showToast('Đã căn phẳng 4 góc thủ công và chấm điểm thành công!');
   } catch (err) {
     console.error(err);
-    showToast(`Lỗi căn phẳng thủ công: ${err.message}`);
+    showToast(`Không thể căn phẳng thủ công: ${err.message}`);
   }
 }
 
@@ -1540,10 +1615,20 @@ async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', spea
   const tpl = getTemplate(exam.templateId);
   const omr = await processSheetImage(sourceEl, tpl);
 
+  // Camera: thiếu 4 góc thì không lưu, tránh ghi điểm sai vào bảng
+  if (omr.perspectiveFallback && !(sourceEl instanceof HTMLImageElement)) {
+    showToast('Chưa nhận diện đủ 4 góc định vị. Hãy đưa phiếu trả lời vào gọn trong khung hình rồi chụp lại.');
+    return null;
+  }
+
   // Nếu ảnh tải lên không tự tìm đủ 4 dấu góc -> mở ngay chế độ kéo 4 điểm thủ công (với ảnh đơn)
-  if (omr.perspectiveFallback && promptManualOnMiss && sourceEl instanceof HTMLImageElement) {
+  if (omr.perspectiveFallback && !promptManualOnMiss) {
+    showToast(`${sourceLabel}: chưa nhận diện đủ 4 góc định vị nên chưa chấm. Hãy tải riêng ảnh này để căn 4 góc thủ công.`);
+    return null;
+  }
+  if (omr.perspectiveFallback && sourceEl instanceof HTMLImageElement) {
     openManualCropModal(sourceEl, sourceLabel, null);
-    showToast('Chưa tự bắt đủ 4 góc — hãy kéo 4 nút tròn vào 4 góc phiếu.');
+    showToast('Chưa tự nhận diện đủ 4 góc — hãy kéo 4 nút tròn vào đúng 4 ô vuông đen trên phiếu trả lời.');
     return null;
   }
 
@@ -1582,12 +1667,12 @@ async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', spea
 
 async function processBatchFiles(fileList) {
   const images = Array.from(fileList).filter((f) => f && f.type && f.type.startsWith('image/'));
-  if (images.length === 0) return showToast('Không tìm thấy tệp ảnh hợp lệ nào.');
+  if (images.length === 0) return showToast('Không tìm thấy tệp ảnh hợp lệ (JPG, PNG). Vui lòng chọn lại.');
 
   try {
     await ensureOpenCVLoaded();
   } catch {
-    return showToast('Chưa tải được OpenCV.js.');
+    return showToast('Bộ xử lý nhận diện ảnh chưa sẵn sàng. Vui lòng tải lại trang và thử lại.');
   }
 
   const wrap = document.getElementById('batch-progress-wrap');
@@ -1672,10 +1757,10 @@ async function startCamera() {
   try {
     await ensureOpenCVLoaded();
   } catch {
-    return showToast('Chưa tải xong OpenCV.js.');
+    return showToast('Bộ xử lý nhận diện ảnh chưa sẵn sàng. Vui lòng tải lại trang và thử lại.');
   }
   if (!navigator.mediaDevices?.getUserMedia) {
-    return showToast('Trình duyệt không hỗ trợ Camera (cần HTTPS hoặc localhost).');
+    return showToast('Trình duyệt chưa hỗ trợ camera trực tiếp (cần mở qua kết nối bảo mật HTTPS). Bạn có thể dùng nút "Chụp ảnh (Điện thoại)" ở mục Tải ảnh.');
   }
   try {
     cameraStream = await navigator.mediaDevices.getUserMedia({
@@ -1690,13 +1775,30 @@ async function startCamera() {
     document.getElementById('btn-manual-snap').disabled = false;
     stableStartTime = null;
     lastStableCorners = null;
+    keepScreenOn();
+    const track = cameraStream.getVideoTracks()[0];
+    document.getElementById('btn-torch').classList.toggle('hidden', !track.getCapabilities?.().torch);
     runCameraDetectionLoop();
   } catch {
-    showToast('Không thể truy cập Camera.');
+    showToast('Không thể mở camera. Vui lòng cấp quyền camera cho trình duyệt trong phần cài đặt rồi thử lại.');
   }
 }
 
 function stopCamera() {
+  wakeLock?.release().catch(() => {});
+  wakeLock = null;
+  dupPending = null;
+  document.getElementById('dup-prompt')?.classList.add('hidden');
+  const torch = document.getElementById('btn-torch');
+  if (torch) {
+    torch.classList.add('hidden');
+    torch.setAttribute('aria-pressed', 'false');
+    torch.textContent = 'Bật đèn flash';
+  }
+  cameraPaused = false;
+  waitForSheetRemoval = false;
+  document.getElementById('btn-resume-scan')?.classList.add('hidden');
+  document.getElementById('btn-last-result')?.classList.add('hidden');
   if (cameraLoopRaf) cancelAnimationFrame(cameraLoopRaf);
   cameraLoopRaf = null;
   if (cameraStream) {
@@ -1797,11 +1899,18 @@ function runCameraDetectionLoop(ts = 0) {
   const stabWrap = document.getElementById('camera-stability-bar-wrap');
   const stabBar = document.getElementById('camera-stability-bar');
 
-  if (ts - lastDetectTs >= 110 && !isCapturingNow) {
+  if (ts - lastDetectTs >= 110 && !isCapturingNow && !cameraPaused) {
     lastDetectTs = ts;
     const det = detectCornersOnVideoFrame(video);
     const autoEnabled = document.getElementById('toggle-auto-capture')?.checked;
     const now = performance.now();
+
+    // Phiếu phải rời khung ít nhất 600ms thì mới tự chụp bài kế tiếp
+    if (waitForSheetRemoval) {
+      if (det.found) sheetGoneSince = null;
+      else if (!sheetGoneSince) sheetGoneSince = now;
+      else if (now - sheetGoneSince >= 600) waitForSheetRemoval = false;
+    }
 
     if (det.found && det.corners) {
       const drift = maxCornerDrift(det.corners, lastStableCorners);
@@ -1816,10 +1925,15 @@ function runCameraDetectionLoop(ts = 0) {
       const ratio = Math.min(1, heldMs / 500);
       drawCameraViewfinder(overlay, det.partialCorners, true, ratio);
 
-      if (autoEnabled && now > autoCaptureCooldownUntil) {
+      const problem = autoEnabled && !waitForSheetRemoval ? frameProblem(video) : null;
+      if (problem) {
+        stableStartTime = null;
+        stabWrap.classList.add('hidden');
+        pill.textContent = problem;
+      } else if (autoEnabled && !waitForSheetRemoval && now > autoCaptureCooldownUntil) {
         stabWrap.classList.remove('hidden');
         stabBar.style.width = `${Math.round(ratio * 100)}%`;
-        pill.textContent = ratio >= 1 ? 'Đang chụp & chấm...' : `Đã bắt 4/4 góc — Giữ yên (${Math.round(heldMs)}/500ms)`;
+        pill.textContent = ratio >= 1 ? 'Đang chụp & chấm điểm...' : `Đã nhận đủ 4/4 góc — Giữ yên (${(heldMs / 1000).toFixed(1)}/0,5 giây)`;
         if (heldMs >= 500) {
           stableStartTime = null;
           autoCaptureCooldownUntil = now + 2600;
@@ -1827,7 +1941,7 @@ function runCameraDetectionLoop(ts = 0) {
         }
       } else {
         stabWrap.classList.add('hidden');
-        pill.textContent = 'Đã bắt 4/4 góc — Bấm chụp ngay';
+        pill.textContent = waitForSheetRemoval ? 'Đã chấm xong — Mời đặt phiếu trả lời kế tiếp' : 'Đã nhận đủ 4/4 góc — Bấm Chụp & Chấm ngay';
       }
     } else {
       stableStartTime = null;
@@ -1838,24 +1952,66 @@ function runCameraDetectionLoop(ts = 0) {
         .map((c, idx) => (c ? null : CORNER_LABELS_VI[idx]))
         .filter(Boolean);
       pill.textContent = det.foundCount > 0
-        ? `Bắt được ${det.foundCount}/4 góc • Thiếu: ${missingNames.slice(0, 2).join(', ')}`
-        : 'Đưa 4 ô vuông đen ở 4 góc vào khung';
+        ? `Đã nhận ${det.foundCount}/4 góc • Thiếu góc: ${missingNames.slice(0, 2).join(', ')}`
+        : 'Đưa đủ 4 ô vuông đen ở 4 góc phiếu vào khung hình';
     }
   }
   cameraLoopRaf = requestAnimationFrame(runCameraDetectionLoop);
 }
 
 async function snapAndGradeFromCamera() {
-  if (isCapturingNow || !cameraStream) return;
+  if (isCapturingNow || dupPending || !cameraStream) return;
   isCapturingNow = true;
   try {
-    await gradeSourceElement(document.getElementById('camera-video'), `Camera ${new Date().toLocaleTimeString('vi-VN')}`, true);
+    const record = await gradeSourceElement(document.getElementById('camera-video'), `Camera ${new Date().toLocaleTimeString('vi-VN')}`, true);
+    if (record) handleAfterCameraGrade(record);
   } finally {
     isCapturingNow = false;
   }
 }
 
+function handleAfterCameraGrade(record) {
+  waitForSheetRemoval = true;
+  sheetGoneSince = null;
+
+  const last = document.getElementById('btn-last-result');
+  last.textContent = `${record.needsReview ? '[Cần kiểm tra] ' : ''}SBD ${record.sbd || '???'} • Mã đề ${record.examCode || '???'}: ${record.totalScore}/${record.maxScore} điểm (Bấm để xem chi tiết)`;
+  last.dataset.id = record.id;
+  last.classList.remove('hidden');
+
+  const sbd = String(record.sbd || '');
+  const olds = sbd && !sbd.includes('?')
+    ? (getActiveExam()?.results || []).filter((r) => r.id !== record.id && r.sbd === record.sbd)
+    : [];
+  if (!olds.length) return finishCameraGrade(record);
+
+  dupPending = { record, oldIds: olds.map((r) => r.id) };
+  cameraPaused = true;
+  document.getElementById('dup-text').textContent = `Số báo danh ${sbd} đã có trong bảng điểm (bản cũ: ${olds[0].totalScore} điểm, bản mới: ${record.totalScore} điểm). Bạn muốn giữ bản nào?`;
+  const box = document.getElementById('dup-prompt');
+  box.classList.remove('hidden');
+  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function finishCameraGrade(record) {
+  if (document.querySelector('input[name="after-scan"]:checked')?.value === 'view') showCameraResult();
+}
+
+function showCameraResult() {
+  cameraPaused = true;
+  document.getElementById('btn-resume-scan').classList.remove('hidden');
+  document.getElementById('graded-viewer-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function resumeCameraScan() {
+  cameraPaused = false;
+  stableStartTime = null;
+  document.getElementById('btn-resume-scan').classList.add('hidden');
+  document.getElementById('scan-mode-camera').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 function renderReviewQueue() {
+  updateScanCount();
   const exam = getActiveExam();
   const card = document.getElementById('review-queue-card');
   const countEl = document.getElementById('review-queue-count');
@@ -1900,9 +2056,9 @@ async function openResultInViewer(resultId) {
   document.getElementById('viewer-edit-code').value = record.examCode || '';
 
   document.getElementById('viewer-section-breakdown').innerHTML = `
-    <div class="flex justify-between"><span>Phần I (ABCD):</span><strong>${escapeHtml(record.part1.score)} đ (${escapeHtml(record.part1.correctCount)}/${escapeHtml(record.part1.activeCount)} câu)</strong></div>
-    <div class="flex justify-between"><span>Phần II (Đúng/Sai):</span><strong>${escapeHtml(record.part2.score)} đ (${escapeHtml(record.part2.correctCount)}/${escapeHtml(record.part2.activeCount)} câu trọn ý)</strong></div>
-    <div class="flex justify-between"><span>Phần III (Trả lời ngắn):</span><strong>${escapeHtml(record.part3.score)} đ (${escapeHtml(record.part3.correctCount)}/${escapeHtml(record.part3.activeCount)} câu)</strong></div>
+    <div class="flex flex-wrap justify-between gap-2"><span>Phần I (ABCD):</span><strong>${escapeHtml(record.part1.score)} đ (${escapeHtml(record.part1.correctCount)}/${escapeHtml(record.part1.activeCount)} câu)</strong></div>
+    <div class="flex flex-wrap justify-between gap-2"><span>Phần II (Đúng/Sai):</span><strong>${escapeHtml(record.part2.score)} đ (${escapeHtml(record.part2.correctCount)}/${escapeHtml(record.part2.activeCount)} câu trọn ý)</strong></div>
+    <div class="flex flex-wrap justify-between gap-2"><span>Phần III (Trả lời ngắn):</span><strong>${escapeHtml(record.part3.score)} đ (${escapeHtml(record.part3.correctCount)}/${escapeHtml(record.part3.activeCount)} câu)</strong></div>
   `;
   document.getElementById('viewer-meta-info').textContent = `${record.sourceLabel || 'Phiếu'} • Xoay tự động: ${record.rotatedDegrees || 0}°`;
 
@@ -1997,47 +2153,54 @@ function renderBuilderInspector() {
   const isTF = reg.type === 'true_false_cluster';
   const hasStartQ = ['part1', 'part2', 'part3'].includes(reg.section);
 
+  const secDisplayNames = {
+    sbd: 'Số báo danh',
+    examCode: 'Mã đề',
+    part1: 'Phần I (ABCD)',
+    part2: 'Phần II (Đúng/Sai)',
+    part3: 'Phần III (Trả lời ngắn)'
+  };
   const bubbleCount = Array.isArray(reg.bubbles) ? reg.bubbles.length : null;
   const uncertainNote = reg.uncertain
-    ? `<div class="rounded-lg bg-amber-50 border border-amber-300 px-2.5 py-1.5 text-[11px] text-amber-900">⚠️ Vùng chưa chắc chắn: ${escapeHtml(reg.reason || 'Hãy kiểm tra lại loại vùng')}</div>`
+    ? `<div class="rounded-lg bg-amber-50 border border-amber-300 px-2.5 py-2 text-[11px] text-amber-900 leading-relaxed">⚠️ Vùng cần xác nhận: ${escapeHtml(reg.reason || 'Vui lòng kiểm tra lại loại vùng')}</div>`
     : '';
 
   box.innerHTML = `
-    <div class="flex items-center justify-between pb-2 border-b border-slate-100">
-      <span class="text-xs font-bold text-slate-800 uppercase">${escapeHtml(reg.section)} ${bubbleCount !== null ? `(${escapeHtml(bubbleCount)} ô)` : `(${escapeHtml(reg.type)})`}</span>
-      <button id="btn-builder-del-reg" type="button" class="text-xs font-semibold text-rose-600 hover:underline">Xóa vùng</button>
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+      <span class="text-xs font-bold text-slate-800">${escapeHtml(secDisplayNames[reg.section] || reg.section)} ${bubbleCount !== null ? `(${escapeHtml(bubbleCount)} ô)` : `(${escapeHtml(reg.rows)}×${escapeHtml(reg.cols)})`}</span>
+      <button id="btn-builder-del-reg" type="button" class="text-xs font-semibold text-rose-600 hover:underline shrink-0">Xóa vùng</button>
     </div>
     ${uncertainNote}
     <div class="text-xs">
-      <label class="block text-[11px] text-slate-500 mb-0.5">Loại vùng</label>
-      <select id="insp-section" class="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white font-semibold">
-        <option value="sbd" ${reg.section === 'sbd' ? 'selected' : ''}>Số báo danh (SBD 0-9)</option>
-        <option value="examCode" ${reg.section === 'examCode' ? 'selected' : ''}>Mã đề (0-9)</option>
+      <label class="block text-[11px] text-slate-500 mb-1">Loại vùng</label>
+      <select id="insp-section" class="w-full min-h-[2.25rem] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold">
+        <option value="sbd" ${reg.section === 'sbd' ? 'selected' : ''}>Số báo danh (SBD 0–9)</option>
+        <option value="examCode" ${reg.section === 'examCode' ? 'selected' : ''}>Mã đề (0–9)</option>
         <option value="part1" ${reg.section === 'part1' ? 'selected' : ''}>Phần I (Trắc nghiệm ABCD)</option>
-        <option value="part2" ${reg.section === 'part2' ? 'selected' : ''}>Phần II (Đúng / Sai a-d)</option>
-        <option value="part3" ${reg.section === 'part3' ? 'selected' : ''}>Phần III (Trả lời ngắn - , 0-9)</option>
+        <option value="part2" ${reg.section === 'part2' ? 'selected' : ''}>Phần II (Đúng / Sai a–d)</option>
+        <option value="part3" ${reg.section === 'part3' ? 'selected' : ''}>Phần III (Trả lời ngắn -, , 0–9)</option>
       </select>
     </div>
     <div class="grid grid-cols-2 gap-2 text-xs">
-      <div>
-        <label class="block text-[11px] text-slate-500 mb-0.5">Số hàng (rows)</label>
-        <input id="insp-rows" type="number" min="1" max="50" value="${escapeHtml(reg.rows)}" class="w-full h-9 px-2.5 rounded-lg border border-slate-300 font-semibold">
+      <div class="min-w-0">
+        <label class="block text-[11px] text-slate-500 mb-1">Số hàng</label>
+        <input id="insp-rows" type="number" min="1" max="50" value="${escapeHtml(reg.rows)}" class="w-full min-h-[2.25rem] px-2.5 py-1 rounded-lg border border-slate-300 font-semibold">
       </div>
-      <div>
-        <label class="block text-[11px] text-slate-500 mb-0.5">${isTF ? 'Số câu trong cụm' : 'Số cột (cols)'}</label>
-        <input id="insp-cols" type="number" min="1" max="12" value="${escapeHtml(isTF ? reg.questionCount : reg.cols)}" class="w-full h-9 px-2.5 rounded-lg border border-slate-300 font-semibold">
+      <div class="min-w-0">
+        <label class="block text-[11px] text-slate-500 mb-1">${isTF ? 'Số câu trong cụm' : 'Số cột'}</label>
+        <input id="insp-cols" type="number" min="1" max="12" value="${escapeHtml(isTF ? reg.questionCount : reg.cols)}" class="w-full min-h-[2.25rem] px-2.5 py-1 rounded-lg border border-slate-300 font-semibold">
       </div>
       ${
         hasStartQ
-          ? `<div>
-              <label class="block text-[11px] text-slate-500 mb-0.5">Bắt đầu từ câu</label>
-              <input id="insp-startq" type="number" min="1" max="100" value="${escapeHtml(reg.startQuestion)}" class="w-full h-9 px-2.5 rounded-lg border border-slate-300 font-semibold">
+          ? `<div class="min-w-0">
+              <label class="block text-[11px] text-slate-500 mb-1">Bắt đầu từ câu</label>
+              <input id="insp-startq" type="number" min="1" max="100" value="${escapeHtml(reg.startQuestion)}" class="w-full min-h-[2.25rem] px-2.5 py-1 rounded-lg border border-slate-300 font-semibold">
             </div>`
           : ''
       }
-      <div>
-        <label class="block text-[11px] text-slate-500 mb-0.5">Tọa độ (x, y, w, h)</label>
-        <div class="h-9 px-2 rounded-lg bg-slate-50 border border-slate-200 font-mono text-[10px] flex items-center text-slate-600">
+      <div class="min-w-0">
+        <label class="block text-[11px] text-slate-500 mb-1">Tọa độ (x, y, rộng×cao)</label>
+        <div class="min-h-[2.25rem] px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 font-mono text-[10px] flex items-center text-slate-600 break-all">
           ${escapeHtml(reg.x.toFixed(2))}, ${escapeHtml(reg.y.toFixed(2))} (${escapeHtml(reg.w.toFixed(2))}×${escapeHtml(reg.h.toFixed(2))})
         </div>
       </div>
@@ -2208,9 +2371,109 @@ function renderQuestionErrorAnalysis(results) {
   listEl.innerHTML = rows
     .map((item) => {
       const isCritical = item.wrongRate > 80;
-      return `<div class="flex items-center justify-between px-3 py-2 rounded-lg border ${isCritical ? 'bg-rose-100 border-rose-300 text-rose-900 font-bold' : 'bg-slate-50 border-slate-200 text-slate-700'}"><span>${escapeHtml(item.label)} ${isCritical ? '⚠️' : ''}</span><span class="font-mono">${item.wrong}/${item.total} sai (${item.wrongRate.toFixed(0)}%)</span></div>`;
+      return `<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border ${isCritical ? 'bg-rose-100 border-rose-300 text-rose-900 font-bold' : 'bg-slate-50 border-slate-200 text-slate-700'}"><span>${escapeHtml(item.label)} ${isCritical ? '⚠️' : ''}</span><span class="font-mono shrink-0">${item.wrong}/${item.total} sai (${item.wrongRate.toFixed(0)}%)</span></div>`;
     })
     .join('');
+}
+
+const selectedResultIds = new Set();
+let shownResultIds = [];
+let lastDeleted = null;
+
+function updateBulkBar() {
+  const exam = getActiveExam();
+  const results = exam?.results || [];
+  const canUndo = Boolean(lastDeleted && lastDeleted.examId === exam?.id);
+  const ids = new Set(results.map((r) => r.id));
+  [...selectedResultIds].forEach((id) => { if (!ids.has(id)) selectedResultIds.delete(id); });
+  const n = selectedResultIds.size;
+  document.getElementById('scores-bulk-bar').classList.toggle('hidden', !results.length && !canUndo);
+  const btn = document.getElementById('btn-delete-selected');
+  btn.disabled = n === 0;
+  btn.textContent = n ? `Xóa đã chọn (${n})` : 'Xóa đã chọn';
+  document.getElementById('scores-select-all').checked =
+    shownResultIds.length > 0 && shownResultIds.every((id) => selectedResultIds.has(id));
+  const undo = document.getElementById('btn-undo-delete');
+  undo.classList.toggle('hidden', !canUndo);
+  if (canUndo) undo.textContent = `Hoàn tác (${lastDeleted.items.length})`;
+}
+
+/** Ảnh của lần xóa trước chỉ bị dọn khi có lần xóa mới, để còn hoàn tác được. */
+function purgeLastDeletedImages() {
+  if (!lastDeleted) return;
+  const used = new Set(state.exams.flatMap((e) => (e.results || []).map((r) => r.id)));
+  lastDeleted.items.filter((it) => !used.has(it.record.id)).forEach((it) => deleteSheetImage(it.record.id));
+  lastDeleted = null;
+}
+
+function refreshAfterResultsChange(exam) {
+  refreshAllDuplicateWarnings(exam);
+  saveState();
+  renderReviewQueue();
+  renderScoresDashboard();
+}
+
+function deleteResults(ids, question) {
+  const exam = getActiveExam();
+  if (!exam) return;
+  const target = new Set(ids);
+  const items = (exam.results || []).map((record, index) => ({ record, index })).filter((it) => target.has(it.record.id));
+  if (!items.length) return showToast('Không có bài nào thuộc nhóm này.');
+  if (question && !confirm(`${question} (${items.length} bài)`)) return;
+  purgeLastDeletedImages();
+  lastDeleted = { examId: exam.id, items };
+  exam.results = exam.results.filter((r) => !target.has(r.id));
+  if (target.has(activeResultId)) {
+    activeResultId = null;
+    document.getElementById('graded-viewer-card').classList.add('hidden');
+  }
+  refreshAfterResultsChange(exam);
+  showToast(`Đã xóa ${items.length} bài. Bấm Hoàn tác nếu xóa nhầm.`);
+}
+
+function undoDeleteResults() {
+  const exam = getActiveExam();
+  if (!exam || lastDeleted?.examId !== exam.id) return;
+  const list = [...(exam.results || [])];
+  lastDeleted.items.forEach((it) => list.splice(it.index, 0, it.record));
+  const count = lastDeleted.items.length;
+  exam.results = list;
+  lastDeleted = null;
+  refreshAfterResultsChange(exam);
+  showToast(`Đã khôi phục ${count} bài.`);
+}
+
+function quickDeleteResults(kind) {
+  const results = getActiveExam()?.results || [];
+  const seen = new Set();
+  const groups = {
+    dup: ['Xóa các bài quét trùng?', (r) => {
+      const key = JSON.stringify([r.sbd, r.examCode, r.answers]);
+      const isDup = seen.has(key);
+      seen.add(key);
+      return isDup;
+    }],
+    bad: ['Xóa các bài đọc lỗi?', (r) => r.status === 'MISSING_EXAM_CODE' || !r.fiducialsFound],
+    zero: ['Xóa các bài 0 điểm?', (r) => !Number(r.totalScore)],
+    all: ['Xóa TOÀN BỘ bài chấm của kỳ thi này?', () => true]
+  };
+  if (!groups[kind]) return;
+  const [question, match] = groups[kind];
+  deleteResults(results.filter(match).map((r) => r.id), question);
+}
+
+function bindScoreDeleteEvents() {
+  document.getElementById('scores-select-all')?.addEventListener('change', (e) => {
+    shownResultIds.forEach((id) => (e.target.checked ? selectedResultIds.add(id) : selectedResultIds.delete(id)));
+    renderScoresDashboard();
+  });
+  document.getElementById('btn-delete-selected')?.addEventListener('click', () => deleteResults([...selectedResultIds], 'Xóa các bài đã chọn?'));
+  document.getElementById('scores-quick-delete')?.addEventListener('change', (e) => {
+    const kind = e.target.value;
+    e.target.value = '';
+    quickDeleteResults(kind);
+  });
+  document.getElementById('btn-undo-delete')?.addEventListener('click', undoDeleteResults);
 }
 
 function renderScoresDashboard() {
@@ -2223,6 +2486,8 @@ function renderScoresDashboard() {
   const tbody = document.getElementById('scores-table-body');
 
   if (results.length === 0) {
+    shownResultIds = [];
+    updateBulkBar();
     emptyEl.classList.remove('hidden');
     wrapEl.classList.add('hidden');
     kpiGrid.classList.add('hidden');
@@ -2270,12 +2535,17 @@ function renderScoresDashboard() {
     btn.classList.toggle('text-slate-700', !isAct);
   });
 
+  shownResultIds = filtered.map((r) => r.id);
+  // Chỉ giữ lựa chọn trên các bài đang hiển thị, tránh xóa nhầm bài bị bộ lọc ẩn
+  [...selectedResultIds].forEach((id) => { if (!shownResultIds.includes(id)) selectedResultIds.delete(id); });
+  updateBulkBar();
+
   if (filterCountEl) {
     filterCountEl.textContent = `Hiển thị ${filtered.length}/${results.length} bài`;
   }
 
   if (filtered.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-xs text-slate-400">Không có bài nào khớp bộ lọc đang chọn.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" class="py-6 text-center text-xs text-slate-400">Không có bài nào khớp bộ lọc đang chọn.</td></tr>';
     return;
   }
 
@@ -2283,6 +2553,10 @@ function renderScoresDashboard() {
     .map(
       (r) => `
       <tr data-open-result="${escapeHtml(r.id)}" class="cursor-pointer hover:bg-slate-50">
+        <td data-row-actions class="sticky-table-col bg-white py-2 px-2.5 whitespace-nowrap">
+          <input type="checkbox" data-select-result="${escapeHtml(r.id)}" ${selectedResultIds.has(r.id) ? 'checked' : ''} aria-label="Chọn bài" class="w-5 h-5 align-middle">
+          <button type="button" data-delete-result="${escapeHtml(r.id)}" aria-label="Xóa bài" class="ml-2 w-9 h-9 rounded-lg bg-rose-50 text-rose-700 font-bold align-middle">✕</button>
+        </td>
         <td class="py-2.5 px-3 font-mono font-semibold">${escapeHtml(r.sbd)}</td>
         <td class="py-2.5 px-3 font-medium text-slate-900">${escapeHtml(r.studentName || '—')}</td>
         <td class="py-2.5 px-3 text-slate-500">${escapeHtml(r.className || '')}</td>
@@ -2356,9 +2630,9 @@ async function copyZaloQuickReport() {
       document.execCommand('copy');
       ta.remove();
     }
-    showToast('Đã copy báo cáo nhanh — dán thẳng vào nhóm Zalo!');
+    showToast('Đã sao chép báo cáo nhanh — bạn có thể dán trực tiếp vào nhóm Zalo.');
   } catch {
-    showToast('Không thể truy cập Clipboard trên trình duyệt này.');
+    showToast('Trình duyệt không cho phép sao chép tự động. Vui lòng cấp quyền bảng nhớ tạm hoặc xuất báo cáo Excel (CSV).');
   }
 }
 
@@ -2383,7 +2657,7 @@ function exportPracticeAnswerKeyFile() {
 
   const fileName = `${sanitizeFileSegment(exam.name, 'dap_an_luyen_tap')}.key.json`;
   downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), fileName);
-  showToast(`Đã xuất ${fileName} (đã ẩn danh sách lớp & bảng điểm).`);
+  showToast(`Đã xuất tệp đáp án luyện tập ${fileName} (không kèm danh sách lớp và bảng điểm).`);
 }
 
 function handleImportPracticeKeyFile(file) {
@@ -2392,7 +2666,7 @@ function handleImportPracticeKeyFile(file) {
     try {
       const parsed = JSON.parse(String(reader.result));
       if (parsed?.type !== 'omr_practice_answer_key' || !parsed?.exam?.answerKeys) {
-        throw new Error('Không đúng định dạng file đáp án luyện tập (.key.json).');
+        throw new Error('Tệp không đúng định dạng đáp án luyện tập (.key.json). Vui lòng chọn đúng tệp do ứng dụng xuất ra.');
       }
       if (parsed.customTemplate) {
         saveCustomTemplate(parsed.customTemplate);
@@ -2416,9 +2690,9 @@ function handleImportPracticeKeyFile(file) {
       state.activeCodeByExam[newExam.id] = newExam.activeExamCode;
       saveState();
       renderAll();
-      showToast(`Đã nạp đề luyện tập "${ex.name}" (${Object.keys(ex.answerKeys).length} mã đề) — sẵn sàng tự quét chấm!`);
+      showToast(`Đã nạp đáp án luyện tập "${ex.name}" (${Object.keys(ex.answerKeys).length} mã đề). Bạn có thể chuyển sang mục Chấm điểm ngay.`);
     } catch (err) {
-      showToast(`Lỗi nạp file đáp án: ${err.message}`);
+      showToast(`Không thể nạp tệp đáp án: ${err.message}`);
     }
   };
   reader.readAsText(file);
@@ -2426,7 +2700,7 @@ function handleImportPracticeKeyFile(file) {
 
 function exportScoresToCSV() {
   const exam = getActiveExam();
-  if (!exam || !(exam.results || []).length) return showToast('Chưa có bài chấm nào để xuất CSV.');
+  if (!exam || !(exam.results || []).length) return showToast('Chưa có bài chấm nào để xuất báo cáo Excel (CSV).');
 
   const csvCell = (v, preserveLeadingZero = false) => {
     let s = String(v ?? '');
@@ -2453,7 +2727,7 @@ function exportScoresToCSV() {
   const csvContent = '\uFEFF' + csvLines.join('\r\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   downloadBlob(blob, `${sanitizeFileSegment(exam.name, 'bang_diem')}.csv`);
-  showToast('Đã xuất bảng điểm CSV (mở trực tiếp bằng Excel).');
+  showToast('Đã xuất báo cáo bảng điểm (.csv) — bạn có thể mở trực tiếp bằng Excel.');
 }
 
 /**
@@ -2463,14 +2737,14 @@ function exportScoresToCSV() {
 async function exportGradedImagesZip() {
   const exam = getActiveExam();
   if (!exam || !(exam.results || []).length) return showToast('Chưa có bài chấm nào để tải ảnh.');
-  if (typeof window.JSZip === 'undefined') return showToast('Thư viện JSZip chưa tải xong. Vui lòng kiểm tra mạng.');
+  if (typeof window.JSZip === 'undefined') return showToast('Chức năng nén gói ảnh (.zip) chưa sẵn sàng. Vui lòng kiểm tra kết nối mạng và tải lại trang.');
 
   const zip = new window.JSZip();
   const tpl = getTemplate(exam.templateId);
   const usedNames = new Map();
   let count = 0;
 
-  showToast('Đang xuất gói ảnh phiếu trả bài cá nhân (.zip)...');
+  showToast('Đang tạo gói ảnh phiếu trả bài (.zip), vui lòng chờ trong giây lát...');
   for (const r of exam.results) {
     const dataUrl = await getSheetImage(r.id);
     if (!dataUrl) continue;
@@ -2495,7 +2769,7 @@ async function exportGradedImagesZip() {
     count++;
   }
 
-  if (count === 0) return showToast('Không có ảnh phiếu nào trong phiên làm việc hiện tại để nén.');
+  if (count === 0) return showToast('Chưa có ảnh phiếu trả lời nào được lưu trên thiết bị để nén.');
 
   const zipBlob = await zip.generateAsync({ type: 'blob' });
   downloadBlob(zipBlob, `tra-bai-${sanitizeFileSegment(exam.name, 'ky-thi')}.zip`);
@@ -2528,7 +2802,7 @@ function exportFullBackupJSON() {
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   downloadBlob(blob, `omr-full-backup-${new Date().toISOString().slice(0, 10)}.json`);
-  showToast('Đã xuất 100% dữ liệu ứng dụng (.json).');
+  showToast('Đã xuất tệp sao lưu toàn bộ dữ liệu (.json).');
 }
 
 function handleBackupFileSelected(file) {
@@ -2538,7 +2812,7 @@ function handleBackupFileSelected(file) {
       const parsed = JSON.parse(String(reader.result));
       const appState = parsed?.appState || (Array.isArray(parsed?.exams) ? parsed : null);
       if (!appState || !Array.isArray(appState.exams)) {
-        throw new Error('Không tìm thấy danh sách kỳ thi hợp lệ trong file JSON.');
+        throw new Error('Tệp sao lưu không chứa danh sách kỳ thi hợp lệ. Vui lòng chọn đúng tệp sao lưu (.json) đã xuất từ ứng dụng.');
       }
 
       const customTemplates = parsed?.customTemplates && typeof parsed.customTemplates === 'object' ? parsed.customTemplates : {};
@@ -2560,7 +2834,7 @@ function handleBackupFileSelected(file) {
     } catch (err) {
       pendingBackupPayload = null;
       document.getElementById('backup-import-confirm').classList.add('hidden');
-      showToast(`File sao lưu không hợp lệ: ${err.message}`);
+      showToast(`Không thể đọc tệp sao lưu: ${err.message}`);
     }
   };
   reader.readAsText(file);
@@ -2950,12 +3224,46 @@ function bindEvents() {
   document.getElementById('btn-start-camera')?.addEventListener('click', startCamera);
   document.getElementById('btn-stop-camera')?.addEventListener('click', stopCamera);
   document.getElementById('btn-manual-snap')?.addEventListener('click', snapAndGradeFromCamera);
+  document.getElementById('btn-resume-scan')?.addEventListener('click', resumeCameraScan);
+  updateScanCount();
+  document.querySelector('[data-scan-mode="camera"]')?.addEventListener('click', updateScanCount);
+  document.querySelectorAll('[data-dup]').forEach((b) => b.addEventListener('click', () => resolveDuplicate(b.dataset.dup)));
+  document.getElementById('btn-torch')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const on = btn.getAttribute('aria-pressed') !== 'true';
+    try {
+      await cameraStream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] });
+      btn.setAttribute('aria-pressed', String(on));
+      btn.textContent = on ? 'Tắt đèn flash' : 'Bật đèn flash';
+    } catch { showToast('Thiết bị hoặc trình duyệt hiện tại không hỗ trợ bật đèn flash camera.'); }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && cameraStream) keepScreenOn();
+  });
+  document.getElementById('btn-last-result')?.addEventListener('click', async () => {
+    const id = document.getElementById('btn-last-result').dataset.id;
+    if (id) await openResultInViewer(id);
+    showCameraResult();
+  });
+  document.querySelectorAll('input[name="after-scan"]').forEach((el) => {
+    try { el.checked = el.value === (localStorage.getItem(AFTER_SCAN_KEY) || 'next'); } catch {}
+    el.addEventListener('change', () => { try { localStorage.setItem(AFTER_SCAN_KEY, el.value); } catch {} });
+  });
 
   document.getElementById('review-queue-list')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-open-result]');
     if (btn) openResultInViewer(btn.dataset.openResult);
   });
   document.getElementById('scores-table-body')?.addEventListener('click', (e) => {
+    const delBtn = e.target.closest('[data-delete-result]');
+    if (delBtn) return deleteResults([delBtn.dataset.deleteResult]);
+    const box = e.target.closest('[data-select-result]');
+    if (box) {
+      if (box.checked) selectedResultIds.add(box.dataset.selectResult);
+      else selectedResultIds.delete(box.dataset.selectResult);
+      return updateBulkBar();
+    }
+    if (e.target.closest('[data-row-actions]')) return;
     const row = e.target.closest('[data-open-result]');
     if (!row) return;
     switchMainTab('scan');
@@ -2968,7 +3276,7 @@ function bindEvents() {
   document.getElementById('btn-toggle-debug-grid')?.addEventListener('click', () => {
     debugGridEnabled = !debugGridEnabled;
     document.getElementById('debug-grid-panel').classList.toggle('hidden', !debugGridEnabled);
-    document.getElementById('btn-toggle-debug-grid').textContent = debugGridEnabled ? 'Tắt Debug Grid' : 'Bật Debug Grid';
+    document.getElementById('btn-toggle-debug-grid').textContent = debugGridEnabled ? 'Tắt lưới căn chỉnh' : 'Bật lưới căn chỉnh';
     if (debugGridEnabled) loadDraftCalibrationForActiveExam();
     if (activeResultId) openResultInViewer(activeResultId);
   });
@@ -3010,7 +3318,7 @@ function bindEvents() {
     if (!exam || !activeResultId) return;
     const record = (exam.results || []).find((r) => r.id === activeResultId);
     const dataUrl = await getSheetImage(activeResultId);
-    if (!record || !dataUrl) return showToast('Không có ảnh gốc trong bộ nhớ để chấm lại.');
+    if (!record || !dataUrl) return showToast('Không tìm thấy ảnh phiếu gốc trong bộ nhớ thiết bị để chấm lại.');
 
     const tpl = getTemplate(exam.templateId);
     const extracted = await reprocessWarpedImage(dataUrl, tpl, draftCalibration);
@@ -3113,7 +3421,7 @@ function bindEvents() {
       // 1) File Word (.doc/.docx) -> hướng dẫn xuất PDF, không dựng lại bố cục Word
       if (isWordDocumentFile(file)) {
         document.getElementById('builder-word-guide-banner')?.classList.remove('hidden');
-        showToast('Hãy lưu file Word thành PDF (File → Save As → PDF) rồi nhập lại nhé!');
+        showToast('Vui lòng mở tệp Word, lưu sang PDF (File → Save As → PDF) rồi tải tệp PDF lên đây.');
         e.target.value = '';
         return;
       }
@@ -3128,14 +3436,14 @@ function bindEvents() {
         document.getElementById('builder-tpl-name').value = saved.name || '';
         document.getElementById('builder-tpl-id').value = saved.id || '';
         document.getElementById('builder-tpl-paper').value = saved.paperSize || 'A4';
-        showToast(`Đã nạp mẫu JSON "${saved.name}" vào trình thiết kế!`);
+        showToast(`Đã nạp mẫu phiếu "${saved.name}" vào trình thiết kế.`);
         e.target.value = '';
         return;
       }
 
       // 3) File PDF (1 hoặc nhiều trang) bằng pdf.js offline
       if (isPdfFile(file)) {
-        showToast('Đang đọc file PDF ngoại tuyến...');
+        showToast('Đang đọc tệp PDF...');
         loadedBuilderPdf = await loadPdfForTemplateImport(file);
         const { img, canvas } = await loadedBuilderPdf.renderPageToImage(1);
         builderRawSourceImg = img;
@@ -3153,7 +3461,7 @@ function bindEvents() {
             bar.classList.remove('hidden');
           }
         }
-        showToast(has4 ? 'Đã nạp trang 1 PDF (có đủ 4 ô định vị). Bấm "Tự nhận diện" để dò ô!' : 'Đã nạp trang 1 PDF (thiếu 4 ô định vị góc).');
+        showToast(has4 ? 'Đã nạp trang 1 PDF (đủ 4 ô định vị góc). Bấm "Nhận diện tự động" để dò các ô tô.' : 'Đã nạp trang 1 PDF (chưa thấy đủ 4 ô định vị góc — nên tải bản có bổ sung 4 ô định vị để in).');
         e.target.value = '';
         return;
       }
@@ -3164,7 +3472,7 @@ function bindEvents() {
       templateBuilder.setBackgroundImage(imgEl);
       setBuilderCornerButtons(false);
       const has4 = checkAndShowFiducialWarning(imgEl);
-      showToast(has4 ? 'Đã tải ảnh nền phiếu (đủ 4 ô định vị). Bấm "Tự nhận diện" để dò ô!' : 'Đã tải ảnh nền phiếu (chưa thấy đủ 4 ô định vị góc).');
+      showToast(has4 ? 'Đã tải ảnh mẫu phiếu (đủ 4 ô định vị góc). Bấm "Nhận diện tự động" để dò các ô tô.' : 'Đã tải ảnh mẫu phiếu (chưa thấy đủ 4 ô định vị góc — nên bổ sung 4 ô định vị trước khi in).');
     } catch (err) {
       console.error(err);
       showToast(`Lỗi nhập mẫu phiếu: ${err.message}`);
@@ -3246,16 +3554,16 @@ function bindEvents() {
     setBuilderCornerButtons(false);
     if (res) {
       checkAndShowFiducialWarning(res.img);
-      showToast('Đã căn phẳng mẫu phiếu! Bạn có thể bấm "Tự nhận diện" hoặc khoanh vùng thủ công.');
+      showToast('Đã căn phẳng mẫu phiếu. Bạn có thể bấm "Nhận diện tự động" hoặc tự thêm khung vùng.');
     } else {
-      showToast('Không thể căn phẳng — hãy kiểm tra lại vị trí 4 góc.');
+      showToast('Không thể căn phẳng mẫu phiếu. Vui lòng kéo lại 4 nút tròn cho đúng 4 góc và không bị chéo nhau.');
     }
   });
 
   document.getElementById('btn-builder-autodetect')?.addEventListener('click', async () => {
     initTemplateBuilderOnce();
     const src = templateBuilder.bgImage || builderRawSourceImg;
-    if (!src) return showToast('Hãy tải ảnh hoặc PDF mẫu phiếu trước khi Tự nhận diện.');
+    if (!src) return showToast('Vui lòng tải ảnh hoặc tệp PDF mẫu phiếu lên trước khi chạy Nhận diện tự động.');
 
     try {
       const sw = src.naturalWidth || src.width || 1000;
@@ -3274,7 +3582,7 @@ function bindEvents() {
         templateBuilder.startCornerFlattenMode(src);
         setBuilderCornerButtons(true);
         document.getElementById('builder-fiducial-warning')?.classList.remove('hidden');
-        showToast('Không tự bắt được 4 góc hay mép giấy — hãy kéo 4 nút tròn rồi bấm "Áp dụng căn phẳng".');
+        showToast('Chưa tự nhận diện được 4 góc hay mép giấy. Vui lòng kéo 4 nút tròn vào 4 góc tờ phiếu rồi bấm "Áp dụng căn phẳng".');
         return;
       }
 
@@ -3293,12 +3601,12 @@ function bindEvents() {
       templateBuilder.loadRegions(det.regions);
 
       const uncertainCount = det.regions.filter((r) => r.uncertain).length;
-      const msg = `Tự nhận diện xong: ${det.bubbles.length} ô trong ${det.regions.length} vùng` +
-        (uncertainCount > 0 ? ` (${uncertainCount} vùng màu vàng cần kiểm tra)` : ' (khớp rõ ràng)');
+      const msg = `Nhận diện tự động hoàn tất: ${det.bubbles.length} ô trong ${det.regions.length} vùng` +
+        (uncertainCount > 0 ? ` (${uncertainCount} vùng màu vàng cần kiểm tra lại)` : ' (khớp rõ ràng)');
       showToast(msg);
     } catch (err) {
       console.error(err);
-      showToast(`Lỗi tự nhận diện: ${err.message}`);
+      showToast(`Không thể nhận diện tự động: ${err.message}`);
     }
   });
 
@@ -3409,7 +3717,7 @@ function bindEvents() {
       paperSize: document.getElementById('builder-tpl-paper').value
     });
     downloadBlob(new Blob([JSON.stringify(tplJson, null, 2)], { type: 'application/json' }), `${tplJson.id}.json`);
-    showToast(`Đã xuất file ${tplJson.id}.json.`);
+    showToast(`Đã xuất tệp mẫu phiếu ${tplJson.id}.json.`);
   });
 
   document.getElementById('builder-import-json')?.addEventListener('change', (e) => {
@@ -3425,7 +3733,7 @@ function bindEvents() {
         switchTemplateTabMode('preview');
         showToast(`Đã nhập mẫu phiếu "${saved.name}" thành công!`);
       } catch (err) {
-        showToast(`File JSON mẫu phiếu không hợp lệ: ${err.message}`);
+        showToast(`Tệp JSON mẫu phiếu không hợp lệ: ${err.message}`);
       }
     };
     reader.readAsText(file);
@@ -3452,6 +3760,7 @@ function bindEvents() {
   // Tab 4
   // v2.1.0: Manual 4-Point Crop, Zalo Report, Score Filters & Practice Key (.key.json)
   bindManualCropCanvasEvents();
+  bindScoreDeleteEvents();
   document.getElementById('btn-close-manual-crop')?.addEventListener('click', closeManualCropModal);
   document.getElementById('btn-cancel-manual-crop')?.addEventListener('click', closeManualCropModal);
   document.getElementById('btn-reset-manual-crop')?.addEventListener('click', () => {
@@ -3498,7 +3807,7 @@ function syncVersionBadges() {
 }
 
 async function forceClearCacheAndHardReload() {
-  showToast(`Đang xóa cache cũ (${APP_VERSION}) và tải lại phiên bản mới nhất...`);
+  showToast(`Đang xóa bộ nhớ đệm cũ (${APP_VERSION}) và tải lại phiên bản mới nhất...`);
   try {
     if ('caches' in window) {
       const keys = await caches.keys();

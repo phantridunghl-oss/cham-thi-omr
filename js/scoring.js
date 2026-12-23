@@ -1,7 +1,7 @@
 /**
  * js/scoring.js
- * Lõi tính điểm OMR cho nhiều mã đề + Chế độ 1 mã đề (bỏ qua kiểm tra ô tô mã đề trên phiếu):
- * - Hỗ trợ giới hạn số câu chấm thực tế từng phần (Part I, II, III)
+ * Lõi chấm điểm phiếu trả lời cho nhiều mã đề và chế độ một mã đề duy nhất:
+ * - Hỗ trợ giới hạn số câu chấm thực tế theo từng phần (Phần I, II, III)
  * - Thang điểm lũy tiến Phần II (mặc định: 1 ý = 0.1đ, 2 ý = 0.25đ, 3 ý = 0.5đ, 4 ý = 1.0đ; cho phép tùy chỉnh)
  * - So khớp giá trị số thực Phần III (xử lý chuẩn dấu '-' và dấu ',' thập phân)
  */
@@ -150,7 +150,7 @@ export function calculateMaxScore(scoringConfig, template) {
 }
 
 /**
- * Lõi chấm điểm 1 phiếu bài làm.
+ * Lõi chấm điểm một phiếu trả lời.
  * @param {object} studentSheet
  * @param {Record<string, object>} answerKeysByCode
  * @param {object} scoringConfig
@@ -166,7 +166,7 @@ export function gradeExam(studentSheet, answerKeysByCode, scoringConfig, templat
   let resolvedExamCode = rawExamCode;
   let answerKey = answerKeysByCode?.[rawExamCode];
 
-  // Chế độ 1 mã đề: tự động dùng mã đề duy nhất (hoặc mã đề đang chọn) kể cả khi học sinh tô trống hoặc tô sai mã đề
+  // Chế độ 1 mã đề: tự động dùng mã đề duy nhất (hoặc mã đề đang chọn) kể cả khi thí sinh bỏ trống hoặc tô sai mã đề
   if (singleMode && availableCodes.length > 0) {
     const chosenCode =
       (options.fallbackExamCode && answerKeysByCode[options.fallbackExamCode] && options.fallbackExamCode) ||
@@ -184,7 +184,9 @@ export function gradeExam(studentSheet, answerKeysByCode, scoringConfig, templat
       resolvedExamCode: '',
       totalScore: 0,
       maxScore: calculateMaxScore(scoringConfig, template).total,
-      warnings: [`Không tìm thấy đáp án cho mã đề "${rawExamCode || '(trống)'}".`],
+      warnings: [
+        `Chưa có đáp án cho mã đề "${rawExamCode || 'trống'}". Vui lòng sửa lại mã đề hoặc bổ sung đáp án trong mục Kỳ thi & Đáp án.`
+      ],
       part1: { score: 0, maxScore: 0, correctCount: 0, activeCount: 0, details: [] },
       part2: { score: 0, maxScore: 0, correctCount: 0, activeCount: 0, details: [] },
       part3: { score: 0, maxScore: 0, correctCount: 0, activeCount: 0, details: [] }
@@ -206,7 +208,7 @@ export function gradeExam(studentSheet, answerKeysByCode, scoringConfig, templat
     const keyVal = String(answerKey?.part1?.[q] || '').trim().toUpperCase();
     const stuVal = String(studentAns?.part1?.[q] || '').trim().toUpperCase();
     const isCorrect = Boolean(keyVal) && stuVal === keyVal;
-    if (!keyVal) warnings.push(`Phần I - Câu ${q} chưa có đáp án chuẩn.`);
+    if (!keyVal) warnings.push(`Phần I - Câu ${q} chưa được nhập đáp án.`);
     const earned = isCorrect ? p1Point : 0;
     if (isCorrect) p1Correct += 1;
     p1Score += earned;
@@ -232,7 +234,7 @@ export function gradeExam(studentSheet, answerKeysByCode, scoringConfig, templat
       const kVal = normalizeTrueFalseValue(keyQ[sub]);
       const sVal = normalizeTrueFalseValue(stuQ[sub]);
       const subCorrect = Boolean(kVal) && sVal === kVal;
-      if (!kVal) warnings.push(`Phần II - Câu ${q}${sub} chưa có đáp án chuẩn.`);
+      if (!kVal) warnings.push(`Phần II - Câu ${q}${sub} chưa được nhập đáp án.`);
       if (subCorrect) matchedSubCount += 1;
       subDetails[sub] = { student: sVal, key: kVal, isCorrect: subCorrect };
     }
@@ -256,7 +258,7 @@ export function gradeExam(studentSheet, answerKeysByCode, scoringConfig, templat
     const keyVal = answerKey?.part3?.[q] ?? '';
     const stuVal = studentAns?.part3?.[q] ?? '';
     const compared = compareShortAnswer(stuVal, keyVal, p3Tolerance);
-    if (!String(keyVal).trim()) warnings.push(`Phần III - Câu ${q} chưa có đáp án chuẩn.`);
+    if (!String(keyVal).trim()) warnings.push(`Phần III - Câu ${q} chưa được nhập đáp án.`);
     const earned = compared.isCorrect ? p3Point : 0;
     if (compared.isCorrect) p3Correct += 1;
     p3Score += earned;

@@ -180,7 +180,7 @@ function createShortAnswerSectionFromBbox({
 export const BUILTIN_TEMPLATES = {
   thpt_2025_3_phan: {
     id: 'thpt_2025_3_phan',
-    name: 'Phiếu THPT 2025 (3 Phần)',
+    name: 'Mẫu phiếu THPT 2025 (3 phần)',
     shortName: 'THPT 2025 (3P)',
     description: 'SBD 6 cột, Mã đề 3 cột • P.I: 40 câu ABCD • P.II: 8 câu Đúng/Sai (a-d) • P.III: 6 câu trả lời ngắn (4 cột)',
     paperSize: 'A4',
@@ -267,7 +267,7 @@ export const BUILTIN_TEMPLATES = {
 
   thcs_2025_mixed: {
     id: 'thcs_2025_mixed',
-    name: 'Phiếu Kiểm tra định kỳ 2025 - Cấp THCS / Giữa kỳ',
+    name: 'Mẫu phiếu kiểm tra định kỳ 2025 (THCS / Giữa kỳ)',
     shortName: 'THCS 2025 (3P)',
     description: 'SBD 6 cột, Mã đề 3 cột • P.I: 28 câu ABCD (2 cột x 14) • P.II: 4 câu Đúng/Sai (a-d) • P.III: 4 câu trả lời ngắn (4 cột)',
     paperSize: 'A4',
@@ -317,7 +317,7 @@ export const BUILTIN_TEMPLATES = {
 
   mcq_40_standard: {
     id: 'mcq_40_standard',
-    name: 'Phiếu 40 câu ABCD truyền thống',
+    name: 'Mẫu phiếu 40 câu ABCD truyền thống',
     shortName: '40 câu ABCD',
     description: 'SBD 6 cột, Mã đề 3 cột • 40 câu trắc nghiệm ABCD chia 2 cột lớn (1–20, 21–40)',
     paperSize: 'A4',
@@ -352,7 +352,7 @@ export const BUILTIN_TEMPLATES = {
 
   mcq_50_standard: {
     id: 'mcq_50_standard',
-    name: 'Phiếu 50 câu ABCD tiêu chuẩn',
+    name: 'Mẫu phiếu 50 câu ABCD tiêu chuẩn',
     shortName: '50 câu ABCD',
     description: 'SBD 6 cột, Mã đề 3 cột • 50 câu trắc nghiệm ABCD chia 2 cột lớn (1–25, 26–50)',
     paperSize: 'A4',
@@ -399,7 +399,7 @@ export const BUILTIN_TEMPLATES = {
 
   mcq_60_english: {
     id: 'mcq_60_english',
-    name: 'Phiếu 60 câu ABCD - Tiếng Anh / Ngoại ngữ',
+    name: 'Mẫu phiếu 60 câu ABCD (Tiếng Anh / Ngoại ngữ)',
     shortName: '60 câu Tiếng Anh',
     description: 'SBD 6 cột, Mã đề 3 cột • 60 câu trắc nghiệm ABCD chia 3 cột lớn (1–20, 21–40, 41–60)',
     paperSize: 'A4',
@@ -434,7 +434,7 @@ export const BUILTIN_TEMPLATES = {
 
   quiz_20_compact: {
     id: 'quiz_20_compact',
-    name: 'Phiếu 20 câu nhanh (A5/15 phút)',
+    name: 'Mẫu phiếu 20 câu nhanh (Khổ A5 / 15 phút)',
     shortName: '20 câu nhanh',
     description: 'SBD 6 cột, Mã đề 3 cột • 20 câu trắc nghiệm ABCD gọn nhẹ chia 2 khối (1–10, 11–20)',
     paperSize: 'A5',
@@ -481,7 +481,7 @@ export const BUILTIN_TEMPLATES = {
 
   quiz_10_mini: {
     id: 'quiz_10_mini',
-    name: 'Phiếu kiểm tra nhanh 10 câu - 15 phút',
+    name: 'Mẫu phiếu kiểm tra nhanh 10 câu (15 phút)',
     shortName: '10 câu nhanh',
     description: 'SBD 4 cột, Mã đề 2 cột • 10 câu trắc nghiệm ABCD (1 cột lớn duy nhất)',
     paperSize: 'A5',
@@ -529,7 +529,7 @@ for (const [total, cols, height, radius] of [
   const id = `mcq_${total}_abcd`;
   BUILTIN_TEMPLATES[id] = {
     id,
-    name: `Phiếu ${total} câu ABCD`,
+    name: `Mẫu phiếu ${total} câu ABCD`,
     shortName: `${total} câu ABCD`,
     description: `SBD 6 cột, Mã đề 3 cột • ${total} câu trắc nghiệm ABCD chia ${cols} cột`,
     paperSize: 'A4',
@@ -580,9 +580,9 @@ for (const [total, cols, height, radius] of [
   });
   BUILTIN_TEMPLATES.bgd_3_phan = {
     id: 'bgd_3_phan',
-    name: 'Phiếu Bộ GD&ĐT 3 phần (40 - 8 - 6)',
+    name: 'Mẫu phiếu Bộ GD&ĐT 3 phần (40 - 8 - 6)',
     shortName: 'Phiếu Bộ GD 3 phần',
-    description: 'Phiếu in của Bộ: SBD 6 cột, Mã đề 3 cột, 40 câu ABCD, 8 câu Đúng/Sai, 6 câu trả lời ngắn',
+    description: 'Mẫu phiếu in chuẩn Bộ GD&ĐT: SBD 6 cột, Mã đề 3 cột • P.I: 40 câu ABCD • P.II: 8 câu Đúng/Sai • P.III: 6 câu trả lời ngắn',
     paperSize: 'A4',
     aspectRatio: 0.707,
     referenceFrame: 'fiducial_4_corners',
@@ -632,7 +632,7 @@ export function getCustomTemplates() {
  */
 export function saveCustomTemplate(templateObj) {
   if (!templateObj?.id || !templateObj?.sections) {
-    throw new Error('Cấu trúc JSON mẫu phiếu không hợp lệ (thiếu id hoặc sections).');
+    throw new Error('Tệp JSON mẫu phiếu không đúng định dạng (thiếu mã định danh hoặc danh sách vùng). Vui lòng kiểm tra lại tệp xuất từ ứng dụng.');
   }
   const all = getCustomTemplates();
   all[templateObj.id] = { ...templateObj, isCustom: true };
@@ -709,7 +709,7 @@ export function getTemplateList() {
 export function generateBubbleCoordinates(templateOrId, calibrationOverride = null) {
   const template = typeof templateOrId === 'string' ? getTemplate(templateOrId) : templateOrId;
   if (!template || !template.sections) {
-    throw new Error('Mẫu phiếu không hợp lệ.');
+    throw new Error('Dữ liệu mẫu phiếu không hợp lệ. Vui lòng chọn hoặc nhập lại mẫu phiếu chuẩn.');
   }
 
   const calMap = calibrationOverride || getTemplateCalibration(template.id) || {};

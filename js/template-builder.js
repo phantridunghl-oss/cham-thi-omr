@@ -217,7 +217,7 @@ export class TemplateBuilderController {
           id: `imp_${sec}_${++idx}`,
           type: SECTION_TO_TYPE[sec] || 'mcq_grid',
           section: sec,
-          label: `${sec.toUpperCase()}`,
+          label: `${({ sbd: 'Số báo danh', examCode: 'Mã đề', part1: 'Phần I', part2: 'Phần II', part3: 'Phần III' }[sec] || sec)}`,
           x: Number(minX.toFixed(4)),
           y: Number(minY.toFixed(4)),
           w: Number(Math.max(0.03, maxX - minX).toFixed(4)),
@@ -812,16 +812,21 @@ export class TemplateBuilderController {
         }
       }
 
-      // Nhãn tên vùng
-      const countText = Array.isArray(r.bubbles) ? `${r.bubbles.length} ô` : `${r.rows}x${r.cols}`;
-      const tagText = `${r.uncertain ? '⚠ ' : ''}${r.section.toUpperCase()} (${countText})`;
-      ctx.fillStyle = color;
-      ctx.fillRect(rx, Math.max(0, ry - 20), Math.min(Math.max(rw, 120), 195), 20);
-      ctx.fillStyle = r.uncertain ? '#1e293b' : '#ffffff';
+      // Nhãn tên vùng (tự đo bề rộng và kẹp trong khung canvas để không bị tràn/cắt chữ)
+      const secTitleMap = { sbd: 'SBD', examCode: 'MÃ ĐỀ', part1: 'PHẦN I', part2: 'PHẦN II', part3: 'PHẦN III' };
+      const countText = Array.isArray(r.bubbles) ? `${r.bubbles.length} ô` : `${r.rows}×${r.cols}`;
+      const tagText = `${r.uncertain ? '⚠ ' : ''}${secTitleMap[r.section] || r.section.toUpperCase()} (${countText})`;
       ctx.font = 'bold 11px sans-serif';
+      const measuredW = Math.ceil(ctx.measureText(tagText).width) + 14;
+      const tagW = Math.min(W - 8, Math.max(88, measuredW));
+      const tagX = Math.max(2, Math.min(rx, W - tagW - 2));
+      const tagY = Math.max(2, ry - 22);
+      ctx.fillStyle = color;
+      ctx.fillRect(tagX, tagY, tagW, 20);
+      ctx.fillStyle = r.uncertain ? '#1e293b' : '#ffffff';
       ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText(tagText, rx + 5, Math.max(14, ry - 6));
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tagText, tagX + 7, tagY + 10, tagW - 14);
 
       // Tay nắm co giãn góc dưới-phải
       if (isSelected && this.interactionMode === 'region') {
@@ -969,9 +974,9 @@ export class TemplateBuilderController {
 
     const out = {
       id: cleanId,
-      name: name || `Mẫu tùy chỉnh (${cleanId})`,
+      name: name || `Mẫu phiếu tùy chỉnh (${cleanId})`,
       shortName: (name || cleanId).slice(0, 18),
-      description: `Mẫu tự thiết kế • P.I: ${p1Total} câu • P.II: ${p2Total} câu • P.III: ${p3Total} câu`,
+      description: `Mẫu phiếu tự thiết kế • P.I: ${p1Total} câu • P.II: ${p2Total} câu • P.III: ${p3Total} câu`,
       paperSize,
       aspectRatio: 0.707,
       referenceFrame: 'fiducial_4_corners',

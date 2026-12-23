@@ -1,7 +1,7 @@
 {
-  "name": "Chấm Thi OMR - Trắc Nghiệm Offline",
-  "short_name": "OMR Chấm Thi",
-  "description": "Ứng dụng PWA chấm phiếu trả lời trắc nghiệm OMR chạy hoàn toàn trên trình duyệt, hỗ trợ mẫu THPT 2025 3 phần, không cần backend.",
+  "name": "Chấm Thi OMR - Trắc Nghiệm Ngoại Tuyến",
+  "short_name": "Chấm Thi OMR",
+  "description": "Ứng dụng chấm phiếu trả lời trắc nghiệm OMR chạy trực tiếp trên trình duyệt, hoạt động ngoại tuyến và hỗ trợ mẫu phiếu THPT 2025 ba phần.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
