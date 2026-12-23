@@ -1,5 +1,5 @@
-const APP_VERSION = 'v2.1.0';
-const CACHE_NAME = 'omr-pure-v2.1.0';
+const APP_VERSION = 'v2.2.0';
+const CACHE_NAME = 'omr-pure-v2.2.0';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -22,7 +22,7 @@ self.addEventListener('install', (event) => {
       Promise.all(
         APP_SHELL_ASSETS.map((assetUrl) =>
           cache.add(assetUrl).catch((err) => {
-            console.warn('[SW v2.1.0] Bỏ qua precache:', assetUrl, err);
+            console.warn('[SW v2.2.0] Bỏ qua precache:', assetUrl, err);
           })
         )
       )

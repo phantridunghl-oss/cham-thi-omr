@@ -48,8 +48,9 @@ import {
 
 import { TemplateBuilderController } from './template-builder.js';
 
-export const APP_VERSION = 'v2.1.0';
-export const APP_VERSION_LABEL = 'v2.1.0 (Siêu mượt)';
+export const APP_VERSION = 'v2.2.0';
+export const APP_VERSION_LABEL = 'v2.2.0 (Siêu mượt)';
+const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
 
@@ -2500,6 +2501,13 @@ function bindEvents() {
   });
 
   // Modal Sao lưu & Nạp dữ liệu
+  // v2.2.0: Hộp thoại Hướng dẫn nhanh 3 bước & nút ? trên header
+  document.getElementById('btn-open-onboarding')?.addEventListener('click', openOnboardingModal);
+  document.getElementById('btn-close-onboarding')?.addEventListener('click', () => closeOnboardingModal(false));
+  document.getElementById('btn-onboarding-done')?.addEventListener('click', () => closeOnboardingModal(true));
+  document.getElementById('onboarding-modal')?.addEventListener('click', (e) => {
+    if (e.target && e.target.id === 'onboarding-modal') closeOnboardingModal(false);
+  });
   document.getElementById('btn-open-backup-modal')?.addEventListener('click', openBackupModal);
   document.getElementById('btn-open-backup-modal-tab4')?.addEventListener('click', openBackupModal);
   document.getElementById('btn-close-backup-modal')?.addEventListener('click', closeBackupModal);
@@ -3026,6 +3034,32 @@ async function forceClearCacheAndHardReload() {
   window.location.replace(nextUrl.toString());
 }
 
+
+function openOnboardingModal() {
+  const modal = document.getElementById('onboarding-modal');
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeOnboardingModal(markDone = false) {
+  if (markDone) {
+    try {
+      localStorage.setItem(ONBOARDING_DONE_KEY, 'true');
+    } catch {}
+  }
+  const modal = document.getElementById('onboarding-modal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function maybeShowOnboardingOnFirstVisit() {
+  try {
+    if (localStorage.getItem(ONBOARDING_DONE_KEY) !== 'true') {
+      openOnboardingModal();
+    }
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn localStorage
+  }
+}
+
 function bootApp() {
   // 1. Gắn sự kiện nút bấm ngay lập tức, không chờ OpenCV
   try {
@@ -3051,6 +3085,12 @@ function bootApp() {
     updateNetworkBadge();
   } catch (err) {
     console.error('Lỗi hiển thị giao diện ban đầu:', err);
+  }
+
+  try {
+    maybeShowOnboardingOnFirstVisit();
+  } catch (err) {
+    console.warn('Lỗi mở hướng dẫn nhanh:', err);
   }
 
   try {
