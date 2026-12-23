@@ -201,7 +201,10 @@ function findCornerCandidates(imageData) {
     const found = detectCornersInRegion(cropImageData(imageData, box));
     if (found) list.push(found.map((p) => ({ ...p, x: p.x + box.x, y: p.y + box.y })));
   }
-  return list;
+  // Bỏ các bộ góc gần trùng nhau để không phải nắn và chấm điểm lặp lại
+  const near = Math.max(imageData.width, imageData.height) * 0.006;
+  return list.filter((set, i) => !list.slice(0, i).some((prev) =>
+    prev.every((p, k) => Math.hypot(p.x - set[k].x, p.y - set[k].y) <= near)));
 }
 
 export function detectFiducialCornersFromImageData(imageData) {

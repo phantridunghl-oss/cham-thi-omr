@@ -1,5 +1,5 @@
-const APP_VERSION = 'v2.7.2';
-const CACHE_NAME = 'omr-pure-v2.7.2';
+const APP_VERSION = 'v2.7.3';
+const CACHE_NAME = 'omr-pure-v2.7.3';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -33,7 +33,7 @@ self.addEventListener('install', (event) => {
     caches.open(CACHE_NAME).then((cache) =>
       Promise.all([
         ...APP_SHELL_ASSETS.map((assetUrl) =>
-          cache.add(assetUrl).catch((err) => {
+          cache.add(new Request(assetUrl, { cache: 'reload' })).catch((err) => {
             console.warn('[SW] Bỏ qua precache:', assetUrl, err);
           })
         ),
@@ -77,7 +77,7 @@ self.addEventListener('fetch', (event) => {
 
   if (isSameOrigin) {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((response) => {
           if (response && response.ok) {
             const clone = response.clone();
