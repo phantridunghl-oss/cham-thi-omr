@@ -557,12 +557,44 @@ function computeRegionDarkness(bin, w, h, x0Norm, y0Norm, x1Norm, y1Norm) {
   return total > 0 ? dark / total : 0;
 }
 
-function autoOrientWarpedCanvas(warpedCanvas) {
+/** Tỷ lệ điểm trên viền các ô tròn của mẫu có nét mực (flip = thử xoay 180°). */
+function ringMatchScore(bin, w, h, bubbles, flip) {
+  let hit = 0;
+  let total = 0;
+  for (const b of bubbles) {
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI) / 8;
+      total++;
+      for (let d = -2; d <= 2; d++) {
+        const r = b.r * w + d;
+        let x = Math.round(b.x * w + r * Math.cos(a));
+        let y = Math.round(b.y * h + r * Math.sin(a));
+        if (flip) { x = w - 1 - x; y = h - 1 - y; }
+        if (x >= 0 && x < w && y >= 0 && y < h && bin[y * w + x]) { hit++; break; }
+      }
+    }
+  }
+  return total ? hit / total : 0;
+}
+
+function autoOrientWarpedCanvas(warpedCanvas, template, calibrationOverride = null) {
   const ctx = warpedCanvas.getContext('2d', { willReadFrequently: true });
   const imgData = ctx.getImageData(0, 0, warpedCanvas.width, warpedCanvas.height);
   const gray = rgbaToGray(imgData.data, warpedCanvas.width, warpedCanvas.height);
   const bin = adaptiveThresholdBinary(gray, warpedCanvas.width, warpedCanvas.height, 20, 0.85, 14, 175);
 
+  // Ưu tiên so khớp vị trí ô tròn của đúng mẫu phiếu theo cả 2 chiều
+  const { bubbles } = generateBubbleCoordinates(template, calibrationOverride);
+  const upright = ringMatchScore(bin, warpedCanvas.width, warpedCanvas.height, bubbles, false);
+  const flipped = ringMatchScore(bin, warpedCanvas.width, warpedCanvas.height, bubbles, true);
+  if (flipped > upright + 0.12) {
+    return { canvas: rotateCanvas180(warpedCanvas), rotationApplied: 180 };
+  }
+  if (upright > flipped + 0.12) {
+    return { canvas: warpedCanvas, rotationApplied: 0 };
+  }
+
+  // Không phân biệt được (mẫu đối xứng) -> đoán theo mật độ mực
   // Vùng SBD + Mã đề thường nằm ở góc trên-phải (x: 0.62..0.95, y: 0.06..0.32)
   // Nếu ảnh chụp ngược 180°, vùng mật độ ô lưới dày sẽ rơi vào góc dưới-trái (x: 0.05..0.38, y: 0.68..0.94)
   const topRightDensity = computeRegionDarkness(bin, warpedCanvas.width, warpedCanvas.height, 0.62, 0.06, 0.95, 0.32);
@@ -873,7 +905,7 @@ export async function processSheetImage(sourceElement, template, calibrationOver
   const warpSrcData = warpSrcCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, warpSrcCanvas.width, warpSrcCanvas.height);
   let warpedCanvas = warpPerspectiveCanvas(warpSrcData, warpCorners, WARPED_WIDTH, WARPED_HEIGHT);
 
-  const oriented = autoOrientWarpedCanvas(warpedCanvas);
+  const oriented = autoOrientWarpedCanvas(warpedCanvas, template, calibrationOverride);
   warpedCanvas = oriented.canvas;
   rotationApplied = (rotationApplied + oriented.rotationApplied) % 360;
 
@@ -920,7 +952,7 @@ export async function processSheetImageWithManualCorners(sourceElement, cornersN
   }));
 
   let warpedCanvas = warpPerspectiveCanvas(srcData, srcCorners, WARPED_WIDTH, WARPED_HEIGHT);
-  const oriented = autoOrientWarpedCanvas(warpedCanvas);
+  const oriented = autoOrientWarpedCanvas(warpedCanvas, template, calibrationOverride);
   warpedCanvas = oriented.canvas;
 
   const read = readBubblesFromWarpedCanvas(warpedCanvas, template, calibrationOverride);

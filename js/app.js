@@ -61,8 +61,8 @@ import {
 } from './template-io.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.4.0';
-export const APP_VERSION_LABEL = 'v2.4.0 (Auto-Detect)';
+export const APP_VERSION = 'v2.4.1';
+export const APP_VERSION_LABEL = 'v2.4.1 (Auto-Detect)';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -251,6 +251,13 @@ function loadState() {
 }
 
 function saveState() {
+  // Chấm lại điểm khi đáp án / danh sách lớp / cấu hình thay đổi, trước khi lưu
+  try {
+    const exam = getActiveExam();
+    if (exam?.results?.length) refreshAllDuplicateWarnings(exam);
+  } catch (err) {
+    console.warn('Không chấm lại được:', err);
+  }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (err) {
@@ -2587,6 +2594,7 @@ function applyPendingBackupRestore() {
     importTemplatesAndCalibrations(customTemplates, calibrations);
   }
 
+  state.activeCodeByExam = state.activeCodeByExam || {};
   saveState();
   renderAll();
   closeBackupModal();
@@ -2737,6 +2745,9 @@ function bindEvents() {
     if (state.exams.length <= 1) return showToast('Cần giữ lại ít nhất 1 kỳ thi.');
     if (!confirm(`Xóa kỳ thi "${exam.name}"?`)) return;
     state.exams = state.exams.filter((e) => e.id !== exam.id);
+    // Dọn ảnh phiếu của kỳ thi đã xóa (giữ ảnh còn được bản sao gộp dùng)
+    const stillUsed = new Set(state.exams.flatMap((e) => (e.results || []).map((r) => r.id)));
+    (exam.results || []).filter((r) => !stillUsed.has(r.id)).forEach((r) => deleteSheetImage(r.id));
     state.activeExamId = state.exams[0].id;
     saveState();
     renderAll();

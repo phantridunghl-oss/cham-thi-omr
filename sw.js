@@ -1,5 +1,5 @@
-const APP_VERSION = 'v2.4.0';
-const CACHE_NAME = 'omr-pure-v2.4.0';
+const APP_VERSION = 'v2.4.1';
+const CACHE_NAME = 'omr-pure-v2.4.1';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -20,18 +20,29 @@ const APP_SHELL_ASSETS = [
   './icons/icon.svg'
 ];
 
+// Thư viện CDN cần cho giao diện và xuất ZIP: phải tải sẵn để chạy được khi mất mạng
+const CDN_ASSETS = [
+  'https://cdn.tailwindcss.com/',
+  'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'
+];
+
 self.addEventListener('install', (event) => {
   // Gọi skipWaiting ngay để tự động phá kẹt các bản Service Worker cũ bị đơ trên điện thoại
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
-      Promise.all(
-        APP_SHELL_ASSETS.map((assetUrl) =>
+      Promise.all([
+        ...APP_SHELL_ASSETS.map((assetUrl) =>
           cache.add(assetUrl).catch((err) => {
-            console.warn('[SW v2.2.0] Bỏ qua precache:', assetUrl, err);
+            console.warn('[SW] Bỏ qua precache:', assetUrl, err);
           })
+        ),
+        ...CDN_ASSETS.map((url) =>
+          fetch(url, { mode: 'no-cors' })
+            .then((res) => cache.put(url, res))
+            .catch((err) => console.warn('[SW] Bỏ qua precache CDN:', url, err))
         )
-      )
+      ])
     )
   );
 });
