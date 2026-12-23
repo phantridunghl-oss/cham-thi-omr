@@ -271,9 +271,9 @@ export function gradeExam(studentSheet, answerKeysByCode, scoringConfig, templat
     });
   }
 
-  const finalP1 = roundScore(p1Score, 4);
-  const finalP2 = roundScore(p2Score, 4);
-  const finalP3 = roundScore(p3Score, 4);
+  const finalP1 = roundScore(p1Score, 2);
+  const finalP2 = roundScore(p2Score, 2);
+  const finalP3 = roundScore(p3Score, 2);
   const totalScore = roundScore(finalP1 + finalP2 + finalP3, 2);
 
   return {

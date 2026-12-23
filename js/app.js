@@ -48,8 +48,8 @@ import {
 
 import { TemplateBuilderController } from './template-builder.js';
 
-export const APP_VERSION = 'v2.2.0';
-export const APP_VERSION_LABEL = 'v2.2.0 (Siêu mượt)';
+export const APP_VERSION = 'v2.3.1';
+export const APP_VERSION_LABEL = 'v2.3.1 (Ổn định)';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -61,8 +61,100 @@ const TAB_TITLES = {
   scores: 'Bảng điểm'
 };
 
+const MAX_RAM_IMAGE_CACHE = 20;
 const warpedImageCache = new Map();
-const rawImageCache = new Map();
+const SHEET_IDB_NAME = 'omr_sheet_images_v1';
+const SHEET_IDB_STORE = 'sheets';
+let sheetDbPromise = null;
+
+function openSheetImageDB() {
+  if (sheetDbPromise) return sheetDbPromise;
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  sheetDbPromise = new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(SHEET_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(SHEET_IDB_STORE)) {
+          db.createObjectStore(SHEET_IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+  return sheetDbPromise;
+}
+
+function setWarpedRamCache(id, dataUrl) {
+  if (!id || !dataUrl) return;
+  if (warpedImageCache.has(id)) warpedImageCache.delete(id);
+  warpedImageCache.set(id, dataUrl);
+  while (warpedImageCache.size > MAX_RAM_IMAGE_CACHE) {
+    const oldestKey = warpedImageCache.keys().next().value;
+    warpedImageCache.delete(oldestKey);
+  }
+}
+
+async function persistSheetImage(id, dataUrl) {
+  if (!id || !dataUrl) return;
+  setWarpedRamCache(id, dataUrl);
+  const db = await openSheetImageDB();
+  if (!db) return;
+  await new Promise((resolve) => {
+    try {
+      const tx = db.transaction(SHEET_IDB_STORE, 'readwrite');
+      tx.objectStore(SHEET_IDB_STORE).put(dataUrl, id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function getSheetImage(id) {
+  if (!id) return null;
+  if (warpedImageCache.has(id)) {
+    const val = warpedImageCache.get(id);
+    setWarpedRamCache(id, val);
+    return val;
+  }
+  const db = await openSheetImageDB();
+  if (!db) return null;
+  const dataUrl = await new Promise((resolve) => {
+    try {
+      const tx = db.transaction(SHEET_IDB_STORE, 'readonly');
+      const req = tx.objectStore(SHEET_IDB_STORE).get(id);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+  if (dataUrl) setWarpedRamCache(id, dataUrl);
+  return dataUrl;
+}
+
+async function deleteSheetImage(id) {
+  if (!id) return;
+  warpedImageCache.delete(id);
+  const db = await openSheetImageDB();
+  if (!db) return;
+  await new Promise((resolve) => {
+    try {
+      const tx = db.transaction(SHEET_IDB_STORE, 'readwrite');
+      tx.objectStore(SHEET_IDB_STORE).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
 let activeScoreFilter = 'all';
 let activeResultId = null;
 
@@ -403,7 +495,7 @@ function renderExamSelector(exam) {
     select.innerHTML = state.exams
       .map((e) => {
         const tpl = getTemplate(e.templateId);
-        return `<option value="${e.id}" ${e.id === exam?.id ? 'selected' : ''}>${escapeHtml(e.name)} — ${escapeHtml(tpl.shortName)}</option>`;
+        return `<option value="${escapeHtml(e.id)}" ${e.id === exam?.id ? 'selected' : ''}>${escapeHtml(e.name)} — ${escapeHtml(tpl.shortName)}</option>`;
       })
       .join('');
   }
@@ -551,7 +643,7 @@ function renderAnswerKeysSection(exam) {
       const rawVal = keyObj.part3?.[q] ?? '';
       const parsed = normalizeNumericAnswer(rawVal);
       const hint = rawVal
-        ? parsed.valid ? `<span class="text-emerald-600">= ${parsed.numericValue}</span>` : '<span class="text-rose-600">Sai định dạng</span>'
+        ? parsed.valid ? `<span class="text-emerald-600">= ${escapeHtml(parsed.numericValue)}</span>` : '<span class="text-rose-600">Sai định dạng</span>'
         : '<span class="text-slate-400">VD: -2,5</span>';
       inputs.push(`<div class="rounded-xl border border-slate-200 p-3 bg-slate-50/50 space-y-1.5"><div class="flex items-center justify-between"><label class="text-xs font-bold text-slate-700">Câu ${q}</label><span class="text-[11px] font-mono" id="p3-hint-${q}">${hint}</span></div><input type="text" data-p3-q="${q}" value="${escapeHtml(rawVal)}" maxlength="12" placeholder="Nhập số (- và ,)" class="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white font-mono text-sm font-semibold"></div>`);
     }
@@ -594,7 +686,7 @@ function openAnswerKeyPreviewModal(draft, cfg) {
   if (cfg.part1.activeCount > 0) {
     const items = [];
     for (let q = 1; q <= cfg.part1.activeCount; q++) {
-      const val = draft.key.part1[q] || '—';
+      const val = escapeHtml(draft.key.part1[q] || '—');
       items.push(`<span class="inline-block px-1.5 py-0.5 rounded bg-white border border-slate-200 font-mono">${q}.${val}</span>`);
     }
     blocks.push(`<div><div class="font-bold text-slate-800 mb-1">Phần I</div><div class="flex flex-wrap gap-1">${items.join('')}</div></div>`);
@@ -603,7 +695,7 @@ function openAnswerKeyPreviewModal(draft, cfg) {
     const items = [];
     for (let q = 1; q <= cfg.part2.activeCount; q++) {
       const o = draft.key.part2[q] || {};
-      const str = ['a', 'b', 'c', 'd'].map((s) => `${s}:${o[s] || '-'}`).join(' ');
+      const str = escapeHtml(['a', 'b', 'c', 'd'].map((s) => `${s}:${o[s] || '-'}`).join(' '));
       items.push(`<div class="px-2 py-1 rounded bg-white border border-slate-200 font-mono">Câu ${q}: ${str}</div>`);
     }
     blocks.push(`<div><div class="font-bold text-slate-800 mb-1">Phần II</div><div class="grid grid-cols-1 sm:grid-cols-2 gap-1">${items.join('')}</div></div>`);
@@ -611,7 +703,7 @@ function openAnswerKeyPreviewModal(draft, cfg) {
   if (cfg.part3.activeCount > 0) {
     const items = [];
     for (let q = 1; q <= cfg.part3.activeCount; q++) {
-      const val = draft.key.part3[q] || '—';
+      const val = escapeHtml(draft.key.part3[q] || '—');
       items.push(`<span class="inline-block px-2 py-0.5 rounded bg-white border border-slate-200 font-mono">C${q}: ${val}</span>`);
     }
     blocks.push(`<div><div class="font-bold text-slate-800 mb-1">Phần III</div><div class="flex flex-wrap gap-1">${items.join('')}</div></div>`);
@@ -634,6 +726,7 @@ function applyPendingScannedKey() {
   const targetCode = String(document.getElementById('key-preview-code-input')?.value || '').trim() || pendingScannedKeyDraft.fallbackCode || '101';
   exam.answerKeys[targetCode] = pendingScannedKeyDraft.key;
   exam.activeExamCode = targetCode;
+  state.activeCodeByExam[exam.id] = targetCode;
   saveState();
   renderAnswerKeysSection(exam);
 
@@ -985,6 +1078,7 @@ function applyOcrParsedKeys() {
   }
 
   exam.activeExamCode = codes[0];
+  state.activeCodeByExam[exam.id] = codes[0];
   saveState();
   renderAnswerKeysSection(exam);
   document.getElementById('ocr-paste-key-modal')?.classList.add('hidden');
@@ -1150,6 +1244,8 @@ function recomputeRecord(exam, record) {
   if (singleMode && graded.resolvedExamCode) {
     record.examCode = graded.resolvedExamCode;
   }
+  record.status = graded.status;
+  record.resolvedExamCode = graded.resolvedExamCode || record.examCode;
   record.totalScore = graded.totalScore;
   record.maxScore = graded.maxScore;
   record.part1 = graded.part1;
@@ -1322,8 +1418,7 @@ async function applyManualCropAndGrade() {
   try {
     const omr = await processSheetImageWithManualCorners(imgEl, corners, tpl);
     const resultId = existingRecordId || `res_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    warpedImageCache.set(resultId, omr.warpedDataUrl);
-    rawImageCache.set(resultId, imgEl);
+    await persistSheetImage(resultId, omr.warpedDataUrl);
 
     const recordData = {
       id: resultId,
@@ -1334,6 +1429,9 @@ async function applyManualCropAndGrade() {
       sbd: omr.sbd,
       examCode: omr.examCode,
       answers: omr.answers,
+      part3Cols: omr.part3Cols,
+      doubleFlags: omr.doubleFlags,
+      doubleBubbleIds: omr.doubleBubbleIds || [],
       questionStatuses: omr.questionStatuses,
       issues: omr.issues || []
     };
@@ -1418,18 +1516,15 @@ async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', spea
   const tpl = getTemplate(exam.templateId);
   const omr = await processSheetImage(sourceEl, tpl);
 
-  const resultId = `res_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  warpedImageCache.set(resultId, omr.warpedDataUrl);
-  if (sourceEl instanceof HTMLImageElement) {
-    rawImageCache.set(resultId, sourceEl);
-  }
-
   // Nếu ảnh tải lên không tự tìm đủ 4 dấu góc -> mở ngay chế độ kéo 4 điểm thủ công (với ảnh đơn)
   if (omr.perspectiveFallback && promptManualOnMiss && sourceEl instanceof HTMLImageElement) {
     openManualCropModal(sourceEl, sourceLabel, null);
     showToast('Chưa tự bắt đủ 4 góc — hãy kéo 4 nút tròn vào 4 góc phiếu.');
     return null;
   }
+
+  const resultId = `res_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  await persistSheetImage(resultId, omr.warpedDataUrl);
 
   const record = {
     id: resultId,
@@ -1441,7 +1536,10 @@ async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', spea
     examCode: omr.examCode,
     answers: omr.answers,
     part3Cols: omr.part3Cols,
-    doubleFlags: omr.doubleFlags
+    doubleFlags: omr.doubleFlags,
+    doubleBubbleIds: omr.doubleBubbleIds || [],
+    questionStatuses: omr.questionStatuses,
+    issues: omr.issues || []
   };
 
   exam.results = exam.results || [];
@@ -1778,22 +1876,20 @@ async function openResultInViewer(resultId) {
   document.getElementById('viewer-edit-code').value = record.examCode || '';
 
   document.getElementById('viewer-section-breakdown').innerHTML = `
-    <div class="flex justify-between"><span>Phần I (ABCD):</span><strong>${record.part1.score} đ (${record.part1.correctCount}/${record.part1.activeCount} câu)</strong></div>
-    <div class="flex justify-between"><span>Phần II (Đúng/Sai):</span><strong>${record.part2.score} đ (${record.part2.correctCount}/${record.part2.activeCount} câu trọn ý)</strong></div>
-    <div class="flex justify-between"><span>Phần III (Trả lời ngắn):</span><strong>${record.part3.score} đ (${record.part3.correctCount}/${record.part3.activeCount} câu)</strong></div>
+    <div class="flex justify-between"><span>Phần I (ABCD):</span><strong>${escapeHtml(record.part1.score)} đ (${escapeHtml(record.part1.correctCount)}/${escapeHtml(record.part1.activeCount)} câu)</strong></div>
+    <div class="flex justify-between"><span>Phần II (Đúng/Sai):</span><strong>${escapeHtml(record.part2.score)} đ (${escapeHtml(record.part2.correctCount)}/${escapeHtml(record.part2.activeCount)} câu trọn ý)</strong></div>
+    <div class="flex justify-between"><span>Phần III (Trả lời ngắn):</span><strong>${escapeHtml(record.part3.score)} đ (${escapeHtml(record.part3.correctCount)}/${escapeHtml(record.part3.activeCount)} câu)</strong></div>
   `;
   document.getElementById('viewer-meta-info').textContent = `${record.sourceLabel || 'Phiếu'} • Xoay tự động: ${record.rotatedDegrees || 0}°`;
 
   const canvas = document.getElementById('result-overlay-canvas');
   const tpl = getTemplate(exam.templateId);
-  const key = exam.answerKeys?.[record.resolvedExamCode || record.examCode] || null;
-  const dataUrl = warpedImageCache.get(record.id);
+  const dataUrl = await getSheetImage(record.id);
   const imgEl = dataUrl ? await loadImageElementFromDataUrl(dataUrl) : null;
 
-  drawGradedOverlay(canvas, imgEl, tpl, record, exam.scoringConfig, key, {
+  drawGradedOverlay(canvas, imgEl, tpl, record, record, {
     showDebugGrid: debugGridEnabled,
-    debugCalibration: debugGridEnabled ? draftCalibration : null,
-    highlightSection: debugGridEnabled ? document.getElementById('debug-section-select').value : null
+    calibrationOverride: debugGridEnabled ? draftCalibration : null
   });
 
   renderReviewQueue();
@@ -1811,27 +1907,40 @@ async function handleCanvasManualEdit(event) {
   const yNorm = (event.clientY - rect.top) / rect.height;
 
   const tpl = getTemplate(exam.templateId);
-  const hit = hitTestBubble(xNorm, yNorm, tpl, exam.scoringConfig, debugGridEnabled ? draftCalibration : null);
+  const hit = hitTestBubble(xNorm, yNorm, tpl, debugGridEnabled ? draftCalibration : null);
   if (!hit) return;
+
+  record.questionStatuses = record.questionStatuses || { part1: {}, part2: {}, part3: {} };
+  record.questionStatuses.part1 = record.questionStatuses.part1 || {};
+  record.questionStatuses.part2 = record.questionStatuses.part2 || {};
+  record.questionStatuses.part3 = record.questionStatuses.part3 || {};
 
   if (hit.section === 'part1') {
     const curr = record.answers.part1[hit.question] || '';
     record.answers.part1[hit.question] = curr === hit.value ? '' : hit.value;
     if (record.doubleFlags?.part1) delete record.doubleFlags.part1[hit.question];
+    record.questionStatuses.part1[hit.question] = record.answers.part1[hit.question] ? 'marked' : 'blank';
     showToast(`Sửa P.I - Câu ${hit.question} → ${record.answers.part1[hit.question] || '(Trống)'}`);
   } else if (hit.section === 'part2') {
     record.answers.part2[hit.question] = record.answers.part2[hit.question] || {};
     const curr = record.answers.part2[hit.question][hit.subItem] || '';
     record.answers.part2[hit.question][hit.subItem] = curr === hit.value ? '' : hit.value;
     if (record.doubleFlags?.part2) delete record.doubleFlags.part2[`${hit.question}_${hit.subItem}`];
+    record.questionStatuses.part2[hit.question] = record.questionStatuses.part2[hit.question] || {};
+    record.questionStatuses.part2[hit.question][hit.subItem] = record.answers.part2[hit.question][hit.subItem] ? 'marked' : 'blank';
     showToast(`Sửa P.II - Câu ${hit.question}${hit.subItem} → ${record.answers.part2[hit.question][hit.subItem] || '(Trống)'}`);
   } else if (hit.section === 'part3') {
     record.part3Cols = record.part3Cols || {};
-    const cols = record.part3Cols[hit.question] || ['', '', '', ''];
+    const colsPerP3 = tpl.sections?.part3?.colsPerQuestion || 4;
+    const cols = Array.isArray(record.part3Cols[hit.question])
+      ? [...record.part3Cols[hit.question]]
+      : Array.from({ length: colsPerP3 }, (_, idx) => String(record.answers.part3[hit.question] || '')[idx] || '');
     cols[hit.subItem] = cols[hit.subItem] === hit.value ? '' : hit.value;
     record.part3Cols[hit.question] = cols;
     record.answers.part3[hit.question] = cols.join('');
-    if (record.doubleFlags?.part3) delete record.doubleFlags.part3[hit.question];
+    const stillHasDouble = cols.includes('?');
+    if (!stillHasDouble && record.doubleFlags?.part3) delete record.doubleFlags.part3[hit.question];
+    record.questionStatuses.part3[hit.question] = stillHasDouble ? 'double' : record.answers.part3[hit.question] ? 'marked' : 'blank';
     showToast(`Sửa P.III - Câu ${hit.question} → "${record.answers.part3[hit.question] || '(Trống)'}"`);
   }
 
@@ -1872,17 +1981,17 @@ function renderBuilderInspector() {
     <div class="grid grid-cols-2 gap-2 text-xs">
       <div>
         <label class="block text-[11px] text-slate-500 mb-0.5">Số hàng (rows)</label>
-        <input id="insp-rows" type="number" min="1" max="50" value="${reg.rows}" class="w-full h-9 px-2.5 rounded-lg border border-slate-300 font-semibold">
+        <input id="insp-rows" type="number" min="1" max="50" value="${escapeHtml(reg.rows)}" class="w-full h-9 px-2.5 rounded-lg border border-slate-300 font-semibold">
       </div>
       <div>
         <label class="block text-[11px] text-slate-500 mb-0.5">${isTF ? 'Số câu trong cụm' : 'Số cột (cols)'}</label>
-        <input id="insp-cols" type="number" min="1" max="12" value="${isTF ? reg.questionCount : reg.cols}" class="w-full h-9 px-2.5 rounded-lg border border-slate-300 font-semibold">
+        <input id="insp-cols" type="number" min="1" max="12" value="${escapeHtml(isTF ? reg.questionCount : reg.cols)}" class="w-full h-9 px-2.5 rounded-lg border border-slate-300 font-semibold">
       </div>
       ${
         hasStartQ
           ? `<div>
               <label class="block text-[11px] text-slate-500 mb-0.5">Bắt đầu từ câu</label>
-              <input id="insp-startq" type="number" min="1" max="100" value="${reg.startQuestion}" class="w-full h-9 px-2.5 rounded-lg border border-slate-300 font-semibold">
+              <input id="insp-startq" type="number" min="1" max="100" value="${escapeHtml(reg.startQuestion)}" class="w-full h-9 px-2.5 rounded-lg border border-slate-300 font-semibold">
             </div>`
           : ''
       }
@@ -1948,7 +2057,7 @@ function renderTemplatePreview() {
     <div class="rounded-xl border border-slate-200 p-4 bg-slate-50/70 space-y-2">
       <div class="font-bold text-slate-900">${escapeHtml(tpl.name)}</div>
       <p class="text-xs text-slate-500">${escapeHtml(tpl.description || '')}</p>
-      <div class="text-xs text-slate-600 pt-1">Khổ giấy: <strong>${tpl.paperSize || 'A4'}</strong> • Tổng ô tô: <strong>${layout.bubbles.length}</strong></div>
+      <div class="text-xs text-slate-600 pt-1">Khổ giấy: <strong>${escapeHtml(tpl.paperSize || 'A4')}</strong> • Tổng ô tô: <strong>${layout.bubbles.length}</strong></div>
     </div>
     <div class="rounded-xl border border-slate-200 p-4 bg-white">
       <div class="text-xs font-bold uppercase text-slate-500 mb-2">Phân bổ tọa độ chuẩn hóa (0.0 – 1.0)</div>
@@ -2105,7 +2214,7 @@ function renderScoresDashboard() {
     const sc = Number(r.totalScore) || 0;
     if (activeScoreFilter === 'below5') return sc < 5;
     if (activeScoreFilter === 'good8') return sc >= 8;
-    if (activeScoreFilter === 'error') return Boolean(r.needsReview || r.gradeStatus === 'MISSING_EXAM_CODE');
+    if (activeScoreFilter === 'error') return Boolean(r.needsReview || r.status === 'MISSING_EXAM_CODE');
     return true;
   });
 
@@ -2135,10 +2244,10 @@ function renderScoresDashboard() {
         <td class="py-2.5 px-3 font-medium text-slate-900">${escapeHtml(r.studentName || '—')}</td>
         <td class="py-2.5 px-3 text-slate-500">${escapeHtml(r.className || '')}</td>
         <td class="py-2.5 px-3 font-mono">${escapeHtml(r.examCode)}</td>
-        <td class="py-2.5 px-3 text-right">${r.part1.score}</td>
-        <td class="py-2.5 px-3 text-right">${r.part2.score}</td>
-        <td class="py-2.5 px-3 text-right">${r.part3.score}</td>
-        <td class="py-2.5 px-3 text-right font-bold text-brand-700">${r.totalScore}</td>
+        <td class="py-2.5 px-3 text-right">${escapeHtml(r.part1.score)}</td>
+        <td class="py-2.5 px-3 text-right">${escapeHtml(r.part2.score)}</td>
+        <td class="py-2.5 px-3 text-right">${escapeHtml(r.part3.score)}</td>
+        <td class="py-2.5 px-3 text-right font-bold text-brand-700">${escapeHtml(r.totalScore)}</td>
         <td class="py-2.5 px-3 text-center">
           ${r.needsReview ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">Cần kiểm tra</span>' : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">Hợp lệ</span>'}
         </td>
@@ -2259,8 +2368,9 @@ function handleImportPracticeKeyFile(file) {
         results: [],
         activeExamCode: Object.keys(ex.answerKeys)[0] || '101'
       };
-      appState.exams.unshift(newExam);
-      appState.activeExamId = newExam.id;
+      state.exams.unshift(newExam);
+      state.activeExamId = newExam.id;
+      state.activeCodeByExam[newExam.id] = newExam.activeExamCode;
       saveState();
       renderAll();
       showToast(`Đã nạp đề luyện tập "${ex.name}" (${Object.keys(ex.answerKeys).length} mã đề) — sẵn sàng tự quét chấm!`);
@@ -2275,7 +2385,16 @@ function exportScoresToCSV() {
   const exam = getActiveExam();
   if (!exam || !(exam.results || []).length) return showToast('Chưa có bài chấm nào để xuất CSV.');
 
-  const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const csvCell = (v, preserveLeadingZero = false) => {
+    let s = String(v ?? '');
+    if (preserveLeadingZero && /^0\d+$/.test(s)) {
+      return '"=""' + s + '"""';
+    }
+    if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) {
+      s = "'" + s;
+    }
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
   const headers = ['STT', 'SBD', 'Họ và tên', 'Lớp', 'Mã đề', 'Điểm Phần I', 'Điểm Phần II', 'Điểm Phần III', 'Tổng điểm', 'Trạng thái', 'Cảnh báo'];
   const rows = exam.results.map((r, idx) => [
     idx + 1, r.sbd, r.studentName || '', r.className || '', r.examCode,
@@ -2284,7 +2403,11 @@ function exportScoresToCSV() {
     (r.smartWarnings || []).join(' | ')
   ]);
 
-  const csvContent = '\uFEFF' + [headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+  const csvLines = [
+    headers.map((h) => csvCell(h, false)).join(','),
+    ...rows.map((row) => row.map((cell, ci) => csvCell(cell, ci === 1 || ci === 4)).join(','))
+  ];
+  const csvContent = '\uFEFF' + csvLines.join('\r\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   downloadBlob(blob, `${sanitizeFileSegment(exam.name, 'bang_diem')}.csv`);
   showToast('Đã xuất bảng điểm CSV (mở trực tiếp bằng Excel).');
@@ -2306,11 +2429,15 @@ async function exportGradedImagesZip() {
 
   showToast('Đang xuất gói ảnh phiếu trả bài cá nhân (.zip)...');
   for (const r of exam.results) {
-    const dataUrl = warpedImageCache.get(r.id);
+    const dataUrl = await getSheetImage(r.id);
     if (!dataUrl) continue;
-    const imgEl = await loadImageElementFromDataUrl(dataUrl);
-    const key = exam.answerKeys?.[r.resolvedExamCode || r.examCode] || null;
-    const blob = await renderGradedSheetToBlob(imgEl, tpl, r, exam.scoringConfig, key);
+    const blob = await renderGradedSheetToBlob(
+      dataUrl,
+      tpl,
+      r,
+      r,
+      { name: r.studentName, className: r.className, sbd: r.sbd }
+    );
     if (!blob) continue;
 
     const sbdSeg = sanitizeFileSegment(r.sbd, 'NoSBD');
@@ -2724,7 +2851,7 @@ function bindEvents() {
     if (hintEl) {
       const parsed = normalizeNumericAnswer(val);
       hintEl.innerHTML = val
-        ? parsed.valid ? `<span class="text-emerald-600">= ${parsed.numericValue}</span>` : '<span class="text-rose-600">Sai định dạng</span>'
+        ? parsed.valid ? `<span class="text-emerald-600">= ${escapeHtml(parsed.numericValue)}</span>` : '<span class="text-rose-600">Sai định dạng</span>'
         : '<span class="text-slate-400">VD: -2,5</span>';
     }
   });
@@ -2835,17 +2962,19 @@ function bindEvents() {
     const exam = getActiveExam();
     if (!exam || !activeResultId) return;
     const record = (exam.results || []).find((r) => r.id === activeResultId);
-    const dataUrl = warpedImageCache.get(activeResultId);
+    const dataUrl = await getSheetImage(activeResultId);
     if (!record || !dataUrl) return showToast('Không có ảnh gốc trong bộ nhớ để chấm lại.');
 
-    const imgEl = await loadImageElementFromDataUrl(dataUrl);
     const tpl = getTemplate(exam.templateId);
-    const extracted = await reprocessWarpedImage(imgEl, tpl, draftCalibration);
+    const extracted = await reprocessWarpedImage(dataUrl, tpl, draftCalibration);
     record.sbd = extracted.sbd;
     record.examCode = extracted.examCode;
     record.answers = extracted.answers;
     record.part3Cols = extracted.part3Cols;
     record.doubleFlags = extracted.doubleFlags;
+    record.doubleBubbleIds = extracted.doubleBubbleIds || [];
+    record.questionStatuses = extracted.questionStatuses;
+    record.issues = extracted.issues || [];
 
     refreshAllDuplicateWarnings(exam);
     saveState();
@@ -2874,7 +3003,7 @@ function bindEvents() {
     if (!exam || !activeResultId) return;
     if (!confirm('Xóa bài chấm này khỏi bảng điểm?')) return;
     exam.results = (exam.results || []).filter((r) => r.id !== activeResultId);
-    warpedImageCache.delete(activeResultId);
+    deleteSheetImage(activeResultId);
     activeResultId = null;
     refreshAllDuplicateWarnings(exam);
     saveState();

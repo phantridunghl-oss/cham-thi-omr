@@ -132,7 +132,7 @@ export function detectFiducialCornersFromImageData(imageData) {
   const bin = adaptiveThresholdBinary(gray, w, h, radius, 0.80, 16, 155);
 
   const visited = new Uint8Array(imgArea);
-  const stack = new Int32Array(Math.min(imgArea, 65536));
+  const stack = new Int32Array(imgArea);
   const candidates = [];
 
   const minArea = Math.max(18, imgArea * 0.00010);
@@ -277,7 +277,7 @@ export function detectFiducialCornersPartial(imageData) {
   const bin = adaptiveThresholdBinary(gray, w, h, radius, 0.80, 16, 155);
 
   const visited = new Uint8Array(imgArea);
-  const stack = new Int32Array(Math.min(imgArea, 65536));
+  const stack = new Int32Array(imgArea);
   const candidates = [];
 
   const minArea = Math.max(16, imgArea * 0.00010);
@@ -569,7 +569,7 @@ function autoOrientWarpedCanvas(warpedCanvas) {
   const topLeftDensity = computeRegionDarkness(bin, warpedCanvas.width, warpedCanvas.height, 0.05, 0.06, 0.38, 0.32);
   const bottomLeftDensity = computeRegionDarkness(bin, warpedCanvas.width, warpedCanvas.height, 0.05, 0.68, 0.38, 0.94);
 
-  if (bottomLeftDensity > topRightDensity * 1.45 && topRightDensity < 0.045 && topLeftDensity < 0.045) {
+  if (bottomLeftDensity > topRightDensity * 1.55 && topRightDensity < 0.09 && topLeftDensity < 0.09) {
     return { canvas: rotateCanvas180(warpedCanvas), rotationApplied: 180 };
   }
   return { canvas: warpedCanvas, rotationApplied: 0 };
@@ -611,12 +611,19 @@ function classifyBubbleGroup(groupBubbles) {
   const sorted = [...groupBubbles].sort((a, b) => b.fillRatio - a.fillRatio);
   const top = sorted[0];
   const second = sorted[1] || { fillRatio: 0 };
+  const tail = sorted.slice(2);
+  const baseline = tail.length > 0
+    ? tail.reduce((s, b) => s + b.fillRatio, 0) / tail.length
+    : Math.min(second.fillRatio, 0.12);
+  const effectiveBlankMax = Math.max(0.22, Math.min(OMR_THRESHOLDS.BLANK_MAX, baseline + 0.11));
+  const topContrast = top.fillRatio - baseline;
 
-  if (top.fillRatio < OMR_THRESHOLDS.BLANK_MAX) {
+  if (top.fillRatio < effectiveBlankMax || topContrast < 0.11) {
     return { status: 'blank', selected: null, topFill: top.fillRatio, secondFill: second.fillRatio };
   }
   if (
-    second.fillRatio >= OMR_THRESHOLDS.BLANK_MAX &&
+    second.fillRatio >= effectiveBlankMax &&
+    (second.fillRatio - baseline) >= 0.10 &&
     top.fillRatio - second.fillRatio < OMR_THRESHOLDS.DOUBLE_DIFF_MAX
   ) {
     return { status: 'double', selected: null, topFill: top.fillRatio, secondFill: second.fillRatio, candidates: [top, second] };
@@ -632,15 +639,21 @@ function readDigitsSection(bubbles, colsCount) {
     if (!byCol.has(b.subItem)) byCol.set(b.subItem, []);
     byCol.get(b.subItem).push(b);
   }
+  let seenMarked = false;
   for (let c = 0; c < colsCount; c++) {
     const cls = classifyBubbleGroup(byCol.get(c) || []);
     if (cls.status === 'marked') {
+      seenMarked = true;
       digits.push(cls.selected.value);
     } else if (cls.status === 'double') {
+      seenMarked = true;
       digits.push('?');
       warnings.push(`Cột ${c + 1} bị tô đúp`);
     } else {
       digits.push('');
+      if (seenMarked) {
+        warnings.push(`Cột ${c + 1} bị bỏ trống`);
+      }
     }
   }
   return { value: digits.join(''), warnings };
@@ -671,18 +684,21 @@ function readBubblesFromWarpedCanvas(warpedCanvas, template, calibrationOverride
 
   const issues = [];
   const questionStatuses = { part1: {}, part2: {}, part3: {} };
+  const doubleFlags = { part1: {}, part2: {}, part3: {} };
+  const doubleBubbleIds = [];
+  const part3Cols = {};
   const answers = { part1: {}, part2: {}, part3: {} };
 
   // SBD & Mã đề
   const sbdCols = template.sections?.sbd?.cols || 6;
   const sbdRead = readDigitsSection(bySec.sbd || [], sbdCols);
   const sbd = sbdRead.value.replace(/\?/g, '');
-  if (sbdRead.warnings.length) issues.push(`SBD có ô tô đúp (${sbdRead.warnings.join(', ')})`);
+  if (sbdRead.warnings.length) issues.push(`SBD cần kiểm tra (${sbdRead.warnings.join(', ')})`);
 
   const codeCols = template.sections?.examCode?.cols || 3;
   const codeRead = readDigitsSection(bySec.examCode || [], codeCols);
   const examCode = codeRead.value.replace(/\?/g, '');
-  if (codeRead.warnings.length) issues.push(`Mã đề có ô tô đúp (${codeRead.warnings.join(', ')})`);
+  if (codeRead.warnings.length) issues.push(`Mã đề cần kiểm tra (${codeRead.warnings.join(', ')})`);
 
   // Phần I (MCQ)
   const p1ByQ = new Map();
@@ -697,6 +713,10 @@ function readBubblesFromWarpedCanvas(warpedCanvas, template, calibrationOverride
       answers.part1[q] = cls.selected.value;
     } else if (cls.status === 'double') {
       answers.part1[q] = '';
+      doubleFlags.part1[q] = true;
+      (cls.candidates || []).forEach((cand) => {
+        if (cand?.id) doubleBubbleIds.push(cand.id);
+      });
       issues.push(`P.I Câu ${q} tô đúp/mờ`);
     } else {
       answers.part1[q] = '';
@@ -719,6 +739,10 @@ function readBubblesFromWarpedCanvas(warpedCanvas, template, calibrationOverride
       answers.part2[q][sub] = cls.selected.value;
     } else if (cls.status === 'double') {
       answers.part2[q][sub] = '';
+      doubleFlags.part2[`${q}_${sub}`] = true;
+      (cls.candidates || []).forEach((cand) => {
+        if (cand?.id) doubleBubbleIds.push(cand.id);
+      });
       issues.push(`P.II Câu ${q}${sub} tô đúp`);
     } else {
       answers.part2[q][sub] = '';
@@ -735,22 +759,39 @@ function readBubblesFromWarpedCanvas(warpedCanvas, template, calibrationOverride
   }
   const colsPerP3 = template.sections?.part3?.colsPerQuestion || 4;
   for (const [q, colMap] of p3ByQCol.entries()) {
-    let chars = '';
+    const colVals = [];
     let hasDouble = false;
     for (let c = 0; c < colsPerP3; c++) {
       const cls = classifyBubbleGroup(colMap.get(c) || []);
-      if (cls.status === 'marked') chars += cls.selected.value;
-      else if (cls.status === 'double') hasDouble = true;
+      if (cls.status === 'marked') {
+        colVals.push(cls.selected.value);
+      } else if (cls.status === 'double') {
+        colVals.push('?');
+        hasDouble = true;
+        (cls.candidates || []).forEach((cand) => {
+          if (cand?.id) doubleBubbleIds.push(cand.id);
+        });
+      } else {
+        colVals.push('');
+      }
     }
+    const chars = colVals.join('');
+    part3Cols[q] = colVals;
     answers.part3[q] = chars;
     questionStatuses.part3[q] = hasDouble ? 'double' : chars ? 'marked' : 'blank';
-    if (hasDouble) issues.push(`P.III Câu ${q} có cột tô đúp`);
+    if (hasDouble) {
+      doubleFlags.part3[q] = true;
+      issues.push(`P.III Câu ${q} có cột tô đúp`);
+    }
   }
 
   return {
     sbd,
     examCode,
     answers,
+    part3Cols,
+    doubleFlags,
+    doubleBubbleIds,
     questionStatuses,
     issues,
     bubbles: measuredBubbles,
@@ -894,13 +935,15 @@ export async function processSheetImageWithManualCorners(sourceElement, cornersN
   };
 }
 
-export async function reprocessWarpedImage(warpedDataUrl, template, calibrationOverride = null) {
-  const img = await new Promise((resolve, reject) => {
-    const el = new Image();
-    el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error('Không thể nạp lại ảnh đã căn phẳng.'));
-    el.src = warpedDataUrl;
-  });
+export async function reprocessWarpedImage(warpedSource, template, calibrationOverride = null) {
+  const img = typeof warpedSource === 'string'
+    ? await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Không thể nạp lại ảnh đã căn phẳng.'));
+        el.src = warpedSource;
+      })
+    : warpedSource;
 
   const canvas = document.createElement('canvas');
   canvas.width = WARPED_WIDTH;
@@ -910,7 +953,7 @@ export async function reprocessWarpedImage(warpedDataUrl, template, calibrationO
   const read = readBubblesFromWarpedCanvas(canvas, template, calibrationOverride);
   return {
     ...read,
-    warpedDataUrl
+    warpedDataUrl: typeof warpedSource === 'string' ? warpedSource : canvas.toDataURL('image/jpeg', 0.88)
   };
 }
 
@@ -956,7 +999,11 @@ export function maxCornerDrift(c1, c2) {
 // ============================================================================
 
 export function drawGradedOverlay(canvas, warpedImg, template, omrResult, gradeResult, options = {}) {
-  const { showDebugGrid = false, calibrationOverride = null } = options;
+  const {
+    showDebugGrid = false,
+    calibrationOverride = null,
+    highlightSection = null
+  } = options;
   canvas.width = WARPED_WIDTH;
   canvas.height = WARPED_HEIGHT;
   const ctx = canvas.getContext('2d');
@@ -975,12 +1022,13 @@ export function drawGradedOverlay(canvas, warpedImg, template, omrResult, gradeR
       const y = box.y0 * WARPED_HEIGHT;
       const bw = (box.x1 - box.x0) * WARPED_WIDTH;
       const bh = (box.y1 - box.y0) * WARPED_HEIGHT;
-      ctx.strokeStyle = 'rgba(14, 165, 233, 0.9)';
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash([8, 4]);
+      const isHighlighted = highlightSection && highlightSection === secKey;
+      ctx.strokeStyle = isHighlighted ? 'rgba(245, 158, 11, 0.98)' : 'rgba(14, 165, 233, 0.9)';
+      ctx.lineWidth = isHighlighted ? 4 : 2.5;
+      ctx.setLineDash(isHighlighted ? [] : [8, 4]);
       ctx.strokeRect(x, y, bw, bh);
       ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(14, 165, 233, 0.9)';
+      ctx.fillStyle = isHighlighted ? 'rgba(217, 119, 6, 0.98)' : 'rgba(14, 165, 233, 0.9)';
       ctx.font = 'bold 14px sans-serif';
       ctx.fillText(secKey.toUpperCase(), x + 4, Math.max(16, y - 4));
     }
@@ -1014,14 +1062,16 @@ export function drawGradedOverlay(canvas, warpedImg, template, omrResult, gradeR
     ctx.restore();
   };
 
+  const doubleIdSet = new Set(omrResult.doubleBubbleIds || []);
+
   // Phần I
   const p1Details = new Map((gradeResult?.part1?.details || []).map((d) => [d.question, d]));
   for (const b of coordData.bySection.part1 || []) {
     const det = p1Details.get(b.question);
-    const status = omrResult.questionStatuses?.part1?.[b.question];
+    const isDoubleQ = Boolean(omrResult.doubleFlags?.part1?.[b.question] || omrResult.questionStatuses?.part1?.[b.question] === 'double');
     const stuVal = omrResult.answers?.part1?.[b.question];
 
-    if (status === 'double' && b.fillRatio >= OMR_THRESHOLDS.BLANK_MAX) {
+    if (isDoubleQ && (doubleIdSet.size === 0 || doubleIdSet.has(b.id))) {
       drawCircle(b, '#f59e0b', 3.5, 'rgba(245, 158, 11, 0.25)');
     } else if (det) {
       if (stuVal === b.value) {
@@ -1041,10 +1091,13 @@ export function drawGradedOverlay(canvas, warpedImg, template, omrResult, gradeR
   for (const b of coordData.bySection.part2 || []) {
     const det = p2Details.get(b.question)?.subDetails?.[b.subItem];
     const stuVal = omrResult.answers?.part2?.[b.question]?.[b.subItem];
-    const status = omrResult.questionStatuses?.part2?.[b.question]?.[b.subItem];
+    const isDoubleSub = Boolean(
+      omrResult.doubleFlags?.part2?.[`${b.question}_${b.subItem}`] ||
+      omrResult.questionStatuses?.part2?.[b.question]?.[b.subItem] === 'double'
+    );
 
-    if (status === 'double') {
-      drawCircle(b, '#f59e0b', 3.0);
+    if (isDoubleSub && (doubleIdSet.size === 0 || doubleIdSet.has(b.id))) {
+      drawCircle(b, '#f59e0b', 3.0, 'rgba(245, 158, 11, 0.22)');
     } else if (det) {
       if (stuVal === b.value) {
         drawCircle(b, det.isCorrect ? '#10b981' : '#ef4444', 3.4, det.isCorrect ? 'rgba(16,185,129,0.22)' : 'rgba(239,68,68,0.22)');
@@ -1058,9 +1111,14 @@ export function drawGradedOverlay(canvas, warpedImg, template, omrResult, gradeR
   const p3Details = new Map((gradeResult?.part3?.details || []).map((d) => [d.question, d]));
   for (const b of coordData.bySection.part3 || []) {
     const det = p3Details.get(b.question);
+    const isDoubleP3 = Boolean(omrResult.doubleFlags?.part3?.[b.question] || omrResult.questionStatuses?.part3?.[b.question] === 'double');
+    const colArr = omrResult.part3Cols?.[b.question];
     const stuStr = String(omrResult.answers?.part3?.[b.question] || '');
-    const charAtCol = stuStr[b.subItem];
-    if (det && charAtCol === b.value) {
+    const charAtCol = Array.isArray(colArr) ? colArr[b.subItem] : stuStr[b.subItem];
+    const isColDouble = charAtCol === '?' || (isDoubleP3 && doubleIdSet.has(b.id));
+    if (isColDouble && (doubleIdSet.size === 0 || doubleIdSet.has(b.id))) {
+      drawCircle(b, '#f59e0b', 3.2, 'rgba(245, 158, 11, 0.22)');
+    } else if (det && charAtCol && charAtCol !== '?' && charAtCol === b.value) {
       drawCircle(b, det.isCorrect ? '#10b981' : '#ef4444', 3.2, det.isCorrect ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)');
     }
   }
@@ -1087,13 +1145,15 @@ export function hitTestBubble(normX, normY, template, calibrationOverride = null
  * Kết xuất ảnh phiếu đã chấm kèm khung tổng kết điểm số rõ ràng ở góc trên cùng
  * (Họ tên, SBD, Mã đề, Điểm từng phần, Tổng điểm) để trả bài cá nhân (.zip)
  */
-export async function renderGradedSheetToBlob(warpedDataUrl, template, omrResult, gradeResult, studentMeta = {}, calibrationOverride = null) {
-  const img = await new Promise((resolve, reject) => {
-    const el = new Image();
-    el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error('Không thể tải ảnh để xuất file trả bài.'));
-    el.src = warpedDataUrl;
-  });
+export async function renderGradedSheetToBlob(warpedSource, template, omrResult, gradeResult, studentMeta = {}, calibrationOverride = null) {
+  const img = typeof warpedSource === 'string'
+    ? await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Không thể tải ảnh để xuất file trả bài.'));
+        el.src = warpedSource;
+      })
+    : warpedSource;
 
   const canvas = document.createElement('canvas');
   drawGradedOverlay(canvas, img, template, omrResult, gradeResult, {
