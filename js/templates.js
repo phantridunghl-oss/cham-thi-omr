@@ -516,6 +516,43 @@ export const BUILTIN_TEMPLATES = {
 };
 
 // Giữ tương thích ngược với export TEMPLATES
+// Bộ phiếu ABCD bổ sung: [số câu, số cột, chiều cao vùng trả lời, bán kính ô]
+for (const [total, cols, height, radius] of [
+  [15, 3, 0.16, 0.0095],
+  [25, 5, 0.16, 0.0088],
+  [30, 3, 0.30, 0.0092],
+  [45, 3, 0.45, 0.0090],
+  [80, 4, 0.57, 0.0085],
+  [100, 4, 0.58, 0.0082],
+  [120, 4, 0.59, 0.0078]
+]) {
+  const id = `mcq_${total}_abcd`;
+  BUILTIN_TEMPLATES[id] = {
+    id,
+    name: `Phiếu ${total} câu ABCD`,
+    shortName: `${total} câu ABCD`,
+    description: `SBD 6 cột, Mã đề 3 cột • ${total} câu trắc nghiệm ABCD chia ${cols} cột`,
+    paperSize: 'A4',
+    aspectRatio: 0.707,
+    referenceFrame: 'fiducial_4_corners',
+    fiducials: STANDARD_FIDUCIALS,
+    defaultLimits: { part1: total, part2: 0, part3: 0 },
+    sections: {
+      sbd: createDigitSectionFromBbox({ label: 'Số báo danh', cols: 6, bbox: [0.650, 0.110, 0.130, 0.210], radius: 0.0085 }),
+      examCode: createDigitSectionFromBbox({ label: 'Mã đề thi', cols: 3, bbox: [0.810, 0.110, 0.065, 0.210], radius: 0.0085 }),
+      part1: createMcqSectionFromBbox({
+        label: `Phần I - ${total} câu trắc nghiệm ABCD`,
+        totalQuestions: total,
+        blockCount: cols,
+        questionsPerBlock: total / cols,
+        blockGapRatio: 0.03,
+        bbox: [0.060, 0.360, 0.880, height],
+        radius
+      })
+    }
+  };
+}
+
 export const TEMPLATES = { ...BUILTIN_TEMPLATES };
 
 function safeReadStorage(key, fallback) {
