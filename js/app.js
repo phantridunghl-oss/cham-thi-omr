@@ -62,8 +62,8 @@ import {
 } from './template-io.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.9.1';
-export const APP_VERSION_LABEL = 'v2.9.1';
+export const APP_VERSION = 'v2.9.2';
+export const APP_VERSION_LABEL = 'v2.9.2';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -196,6 +196,26 @@ let isCapturingNow = false;
 let cameraPaused = false;          // đang xem bài chấm, tạm ngưng nhận diện
 let waitForSheetRemoval = false;   // chống chấm lặp cùng một tờ phiếu
 let sheetGoneSince = null;
+let capturedFrame = null;          // ảnh thu nhỏ của tờ vừa chụp, để biết khi nào đã đổi tờ
+const thumbCanvas = document.createElement('canvas');
+
+function frameThumb(video) {
+  thumbCanvas.width = 48;
+  thumbCanvas.height = 64;
+  const ctx = thumbCanvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(video, 0, 0, 48, 64);
+  const px = ctx.getImageData(0, 0, 48, 64).data;
+  return Uint8Array.from({ length: 48 * 64 }, (_, i) => (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 3);
+}
+
+// Có tay đưa vào, lật tờ hoặc dời máy thì khung hình đổi nhiều
+function frameChanged(video) {
+  if (!capturedFrame) return false;
+  const now = frameThumb(video);
+  let changed = 0;
+  for (let i = 0; i < now.length; i++) if (Math.abs(now[i] - capturedFrame[i]) > 40) changed++;
+  return changed > now.length * 0.08;
+}
 const AFTER_SCAN_KEY = 'omr_after_scan';
 let dupPending = null;
 let wakeLock = null;
@@ -1902,12 +1922,14 @@ function runCameraDetectionLoop(ts = 0) {
 
   if (ts - lastDetectTs >= 110 && !isCapturingNow && !cameraPaused) {
     lastDetectTs = ts;
+    try {
     const det = detectCornersOnVideoFrame(video);
     const autoEnabled = document.getElementById('toggle-auto-capture')?.checked;
     const now = performance.now();
 
     // Phiếu phải rời khung ít nhất 600ms thì mới tự chụp bài kế tiếp
     if (waitForSheetRemoval) {
+      if (frameChanged(video)) waitForSheetRemoval = false;
       if (det.found) sheetGoneSince = null;
       else if (!sheetGoneSince) sheetGoneSince = now;
       else if (now - sheetGoneSince >= 600) waitForSheetRemoval = false;
@@ -1956,6 +1978,10 @@ function runCameraDetectionLoop(ts = 0) {
         ? `Đã nhận ${det.foundCount}/4 góc • Thiếu góc: ${missingNames.slice(0, 2).join(', ')}`
         : 'Đưa đủ 4 ô vuông đen ở 4 góc phiếu vào khung hình';
     }
+    } catch (err) {
+      console.error('Lỗi khung quét, bỏ qua khung này:', err);
+      stableStartTime = null;
+    }
   }
   cameraLoopRaf = requestAnimationFrame(runCameraDetectionLoop);
 }
@@ -1964,8 +1990,13 @@ async function snapAndGradeFromCamera() {
   if (isCapturingNow || dupPending || !cameraStream) return;
   isCapturingNow = true;
   try {
-    const record = await gradeSourceElement(document.getElementById('camera-video'), `Camera ${new Date().toLocaleTimeString('vi-VN')}`, true);
+    const video = document.getElementById('camera-video');
+    capturedFrame = frameThumb(video);
+    const record = await gradeSourceElement(video, `Camera ${new Date().toLocaleTimeString('vi-VN')}`, true);
     if (record) handleAfterCameraGrade(record);
+  } catch (err) {
+    console.error(err);
+    showToast('Phiếu này chấm bị lỗi. Giữ máy lại hoặc bấm Chụp để thử lại.');
   } finally {
     isCapturingNow = false;
   }
@@ -1979,6 +2010,16 @@ function handleAfterCameraGrade(record) {
   last.textContent = `${record.needsReview ? '[Cần kiểm tra] ' : ''}SBD ${record.sbd || '???'} • Mã đề ${record.examCode || '???'}: ${record.totalScore}/${record.maxScore} điểm (Bấm để xem chi tiết)`;
   last.dataset.id = record.id;
   last.classList.remove('hidden');
+
+  // Chấm lại đúng tờ vừa rồi (kết quả y hệt) thì bỏ bản mới, không hỏi
+  const same = (getActiveExam()?.results || []).find((r) => r.id !== record.id && r.sbd === record.sbd
+    && r.examCode === record.examCode && JSON.stringify(r.answers) === JSON.stringify(record.answers));
+  if (same) {
+    deleteResults([record.id]);
+    showToast('Phiếu này đã chấm rồi, không lưu thêm.');
+    document.getElementById('btn-last-result').classList.add('hidden');
+    return;
+  }
 
   const sbd = String(record.sbd || '');
   const olds = sbd && !sbd.includes('?')

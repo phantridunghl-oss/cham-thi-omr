@@ -6,6 +6,7 @@ let worker = null;
 let workerStorage = '';
 let workerBroken = typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined';
 let nextId = 0;
+let failures = 0;
 
 function dropWorker(reason) {
   worker?.terminate();
@@ -55,13 +56,18 @@ export async function processSheetImage(source, template) {
         const target = getWorker(storage);
         const id = ++nextId;
         return await new Promise((resolve, reject) => {
-          jobs.set(id, { resolve, reject });
+          // Luồng nền treo quá 15 giây thì bỏ, chấm ở luồng chính
+          const timeout = setTimeout(() => dropWorker('Luồng nền không phản hồi'), 15000);
+          jobs.set(id, {
+            resolve: (v) => { clearTimeout(timeout); resolve(v); },
+            reject: (e) => { clearTimeout(timeout); reject(e); }
+          });
           target.postMessage({ id, bitmap, template, storage }, [bitmap]);
         });
       } catch (err) {
         console.warn('Chấm ở luồng nền không được, chuyển về luồng chính:', err);
-        workerBroken = true;
-        dropWorker('Dừng luồng nền');
+        dropWorker('Dừng luồng nền'); // lần sau tạo luồng mới
+        if (++failures >= 3) workerBroken = true;
       }
     }
     await new Promise((r) => setTimeout(r, 30)); // kịp vẽ chữ "Đang chấm"

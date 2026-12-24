@@ -191,6 +191,65 @@ function cropImageData(img, box) {
 }
 
 /** Mọi bộ 4 góc khả dĩ: toàn ảnh và từng vùng giấy. Bước sau chọn bộ khớp mẫu phiếu nhất. */
+/**
+ * Xấp phiếu chồng nhau có ô đen của tờ bên dưới, chọn "ô gần góc ảnh nhất" dễ sai.
+ * Thử mọi tổ hợp ô vuông và giữ những bộ làm vòng tròn của mẫu rơi đúng viền in.
+ */
+function matchCornersToTemplate(imageData, bubbles) {
+  const { data, width: w, height: h } = imageData;
+  const blobs = detectCornersInRegion(imageData, true).filter((c) => c.extent >= 0.72);
+  if (blobs.length < 4) return [];
+  const near = [[0, 0], [w, 0], [w, h], [0, h]].map(([tx, ty]) => blobs
+    .filter((c) => Math.abs(c.x - tx) < w * 0.6 && Math.abs(c.y - ty) < h * 0.6)
+    .sort((a, b) => Math.hypot(a.x - tx, a.y - ty) - Math.hypot(b.x - tx, b.y - ty))
+    .slice(0, 8));
+
+  const bin = adaptiveThresholdBinary(rgbaToGray(data, w, h), w, h, 12, 0.88, 10, 185);
+  const hit = (x, y) => {
+    const i = (y | 0) * w + (x | 0);
+    return x >= 1 && y >= 1 && x < w - 1 && y < h - 1 && (bin[i] || bin[i - 1] || bin[i + 1] || bin[i - w] || bin[i + w]);
+  };
+  const step = Math.max(1, Math.floor(bubbles.length / 120));
+  const points = [];
+  for (let i = 0; i < bubbles.length; i += step) {
+    const b = bubbles[i];
+    for (let k = 0; k < 8; k++) {
+      points.push([b.x + b.r * Math.cos((k * Math.PI) / 4), b.y + b.r * (WARPED_WIDTH / WARPED_HEIGHT) * Math.sin((k * Math.PI) / 4)]);
+    }
+  }
+  const unit = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
+  const found = [];
+  for (const tl of near[0]) for (const tr of near[1]) for (const br of near[2]) for (const bl of near[3]) {
+    const quad = [tl, tr, br, bl];
+    if (new Set(quad).size < 4) continue;
+    const areas = quad.map((c) => c.area);
+    if (Math.max(...areas) > Math.min(...areas) * 2.6 || quadArea(quad) < w * h * 0.12) continue;
+    const H = solveHomography(unit, quad);
+    if (!H) continue;
+    const m = Array.isArray(H[0]) ? H.flat() : H;
+    let up = 0;
+    let down = 0;
+    for (const [u, v] of points) {
+      for (const flip of [false, true]) {
+        const a = flip ? 1 - u : u;
+        const c = flip ? 1 - v : v;
+        const z = m[6] * a + m[7] * c + (m[8] ?? 1);
+        if (hit((m[0] * a + m[1] * c + m[2]) / z, (m[3] * a + m[4] * c + m[5]) / z)) {
+          if (flip) down++;
+          else up++;
+        }
+      }
+    }
+    const score = Math.max(up, down) / points.length;
+    if (found.length < 3 || score > found[found.length - 1].score) {
+      found.push({ quad, score });
+      found.sort((a, b) => b.score - a.score);
+      found.length = Math.min(found.length, 3);
+    }
+  }
+  return found.map((f) => f.quad.map((c) => ({ x: c.x, y: c.y })));
+}
+
 function findCornerCandidates(imageData) {
   const list = [];
   const direct = detectCornersInRegion(imageData);
@@ -211,7 +270,7 @@ export function detectFiducialCornersFromImageData(imageData) {
   return findCornerCandidates(imageData)[0] || null;
 }
 
-function detectCornersInRegion(imageData) {
+function detectCornersInRegion(imageData, blobsOnly = false) {
   const { data, width: w, height: h } = imageData;
   const imgArea = w * h;
   const gray = rgbaToGray(data, w, h);
@@ -316,6 +375,7 @@ function detectCornersInRegion(imageData) {
   const onPaper = candidates.filter((c) => c.extent >= 0.6 && isOnPaper(gray, w, h, c));
   if (onPaper.length >= 4) candidates.splice(0, candidates.length, ...onPaper);
 
+  if (blobsOnly) return candidates;
   if (candidates.length < 4) return null;
 
   const targets = [
@@ -701,8 +761,9 @@ function snapBlocks(bin, w, h, bubbles, flip = false) {
       }
     }
     let best = { rank: -1, hit2: 0, dx: 0, dy: 0 };
-    for (let dy = -15; dy <= 15; dy += 3) {
-      for (let dx = -15; dx <= 15; dx += 3) {
+    const reach = list[0].section.startsWith('part') ? 15 : 9;
+    for (let dy = -reach; dy <= reach; dy += 3) {
+      for (let dx = -reach; dx <= reach; dx += 3) {
         let hit1 = 0;
         let hit2 = 0;
         for (let k = 0; k < n; k += 5) {
@@ -1032,7 +1093,7 @@ export async function processSheetImage(sourceElement, template, calibrationOver
 
   const { bubbles } = generateBubbleCoordinates(template, calibrationOverride);
   let best = null;
-  for (const set of findCornerCandidates(detImageData)) {
+  for (const set of [...matchCornersToTemplate(detImageData, bubbles), ...findCornerCandidates(detImageData)]) {
     const canvas = warpFrom(set.map((p) => ({ x: p.x / detectScale, y: p.y / detectScale })));
     const data = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
     const bin = adaptiveThresholdBinary(rgbaToGray(data.data, canvas.width, canvas.height), canvas.width, canvas.height, 20, 0.85, 14, 175);
