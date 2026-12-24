@@ -131,11 +131,200 @@ export function attachSheetInfoForm(anchor) {
   anchor.before(box);
 }
 
-export function renderTemplatePrintableCanvas(template, { width = 1414, height = 2000, header = true } = {}) {
+/** Vẽ phiếu giống mẫu in của Bộ GD. Mọi khung và nhãn đặt theo đúng vị trí ô mà app đọc. */
+function renderBgdSheet(ctx, layout, { padX, padY, innerW, innerH, header, perBlock = 10, compact = false }) {
+  const list = layout.bubbles.map((b) => ({ ...b, px: padX + b.x * innerW, py: padY + b.y * innerH, pr: b.r * innerW }));
+  const r = list[0].pr;
+  const bounds = (a) => ({
+    x0: Math.min(...a.map((b) => b.px)), x1: Math.max(...a.map((b) => b.px)),
+    y0: Math.min(...a.map((b) => b.py)), y1: Math.max(...a.map((b) => b.py))
+  });
+  const groups = (a, keyOf) => [...a.reduce((m, b) => m.set(keyOf(b), [...(m.get(keyOf(b)) || []), b]), new Map()).values()];
+  // Gộp các tọa độ lệch nhau chút ít thành một cột hoặc một hàng
+  const uniq = (a) => [...a].sort((m, n) => m - n)
+    .reduce((acc, v) => {
+      const last = acc[acc.length - 1];
+      if (last && v - last[last.length - 1] < r) last.push(v);
+      else acc.push([v]);
+      return acc;
+    }, [])
+    .map((c) => c.reduce((sum, v) => sum + v, 0) / c.length);
+  const text = (t, x, y, size = 1.25, bold = false, align = 'center') => {
+    ctx.font = `${bold ? 'bold ' : ''}${Math.round(r * size)}px "Times New Roman", serif`;
+    ctx.textAlign = align;
+    ctx.fillText(t, x, y);
+  };
+  const rect = (x, y, w, h) => ctx.strokeRect(x, y, w, h);
+  ctx.fillStyle = ctx.strokeStyle = '#111111';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 1.6;
+
+  for (const b of list) {
+    ctx.beginPath();
+    ctx.arc(b.px, b.py, Math.max(5, b.pr), 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  const mark = (x, y) => ctx.fillRect(x - r * 0.8, y - r * 0.8, r * 1.6, r * 1.6);
+  const part = (name) => list.filter((b) => b.section === name);
+
+  // Phần I: mỗi cột câu hỏi một khung
+  const p1 = groups(part('part1'), (b) => Math.floor((b.question - 1) / perBlock));
+  p1.forEach((g, i) => {
+    const o = bounds(g);
+    const top = o.y0 - r * 3.6;
+    rect(o.x0 - r * 4, top, o.x1 - o.x0 + r * 5.8, o.y1 - top + r * 1.8);
+    uniq(g.map((b) => b.px)).forEach((x, k) => text('ABCD'[k] || '', x, o.y0 - r * 2.2, 1.15));
+    for (const row of groups(g, (b) => b.question)) text(String(row[0].question), bounds(row).x0 - r * 2.4, row[0].py, 1.4, true);
+    if (i === 0) text('PHẦN I', o.x0 - r * 4, top - r * 1.4, 1.6, true, 'left');
+  });
+
+  // Phần II: hai câu chung một khung
+  const p2 = groups(part('part2'), (b) => Math.floor((b.question - 1) / 2));
+  p2.forEach((g, i) => {
+    const o = bounds(g);
+    const top = o.y0 - r * 5.6;
+    const bottom = o.y1 + r * 1.8;
+    rect(o.x0 - r * 3.6, top, o.x1 - o.x0 + r * 5.4, bottom - top);
+    const qs = groups(g, (b) => b.question);
+    qs.forEach((q, k) => {
+      const c = bounds(q);
+      text(`Câu ${q[0].question}`, (c.x0 + c.x1) / 2, top + r * 1.5, 1.35, true);
+      uniq(q.map((b) => b.px)).forEach((x, n) => text(n ? 'Sai' : 'Đúng', x, o.y0 - r * 2.1));
+      if (k) {
+        const mid = (bounds(qs[0]).x1 + c.x0) / 2;
+        ctx.beginPath(); ctx.moveTo(mid, top); ctx.lineTo(mid, bottom); ctx.stroke();
+      }
+    });
+    uniq(g.map((b) => b.py)).forEach((y, n) => text(`${'abcd'[n] || ''})`, o.x0 - r * 2.2, y));
+    if (i === 0) text('PHẦN II', o.x0 - r * 3.6, top - r * 1.4, 1.6, true, 'left');
+  });
+
+  // Phần III: mỗi câu một khung có ô viết đáp án
+  const p3 = groups(part('part3'), (b) => b.question);
+  p3.forEach((g, i) => {
+    const o = bounds(g);
+    const top = o.y0 - r * 6;
+    const left = o.x0 - r * 2.8;
+    const cs = uniq(g.map((b) => b.px));
+    const half = cs.length > 1 ? (cs[1] - cs[0]) / 2 : r * 1.2;
+    rect(left, top, o.x1 - left + half + r * 0.3, o.y1 - top + r * 1.8);
+    text(`Câu ${g[0].question}`, left + r, top + r * 1.3, 1.35, true, 'left');
+    const cols = uniq(g.map((b) => b.px));
+    const step = cols.length > 1 ? cols[1] - cols[0] : r * 2.4;
+    cols.forEach((x) => rect(x - step / 2, top + r * 2.6, step, r * 2.2));
+    for (const y of uniq(g.map((b) => b.py))) {
+      const b = g.find((c) => Math.abs(c.py - y) < r);
+      if (b) text(String(b.value), o.x0 - r * 1.8, y, 1.35, true);
+    }
+    if (i === 0) text('PHẦN III', left, top - r * 1.4, 1.6, true, 'left');
+  });
+
+  // Số báo danh và mã đề: lưới ô, ô viết số, hàng số bên trái
+  for (const [name, title] of [['sbd', '7. Số báo danh'], ['examCode', '8 Mã đề thi']]) {
+    const g = part(name);
+    if (!g.length) continue;
+    const o = bounds(g);
+    const xs = uniq(g.map((b) => b.px));
+    const ys = uniq(g.map((b) => b.py));
+    const w = xs.length > 1 ? xs[1] - xs[0] : r * 2.4;
+    const h = ys.length > 1 ? ys[1] - ys[0] : r * 2.4;
+    for (const b of g) rect(b.px - w / 2, b.py - h / 2, w, h);
+    xs.forEach((x) => rect(x - w / 2, o.y0 - h / 2 - r * 2.8, w, r * 2.5));
+    text(title, (o.x0 + o.x1) / 2, o.y0 - h / 2 - r * 4.2, 1.4, true);
+    if (name === 'sbd') {
+      ys.forEach((y, n) => {
+        ctx.beginPath(); ctx.arc(o.x0 - w / 2 - r * 1.5, y, r, 0, Math.PI * 2); ctx.stroke();
+        text(String(n), o.x0 - w / 2 - r * 1.5, y, 1.2);
+      });
+    }
+  }
+
+  // Ô đen nhỏ giữa các khung như phiếu gốc
+  for (const blocks of [p1, p2]) {
+    blocks.slice(1).forEach((g, i) => {
+      const a = bounds(blocks[i]);
+      const c = bounds(g);
+      const x = (a.x1 + r * 1.8 + c.x0 - r * 4) / 2;
+      mark(x, a.y0 - r * 2);
+      mark(x, a.y1 + r);
+    });
+  }
+
+  const sbd = bounds(part('sbd'));
+  const left = padX + r * 2;
+  const right = sbd.x0 - r * 5;
+  const noteY = sbd.y1 + r * 3.2;
+  if (!compact) text('Chú ý: Thí sinh cần đọc kỹ hướng dẫn ở mặt sau Phiếu này.', (left + right) / 2, noteY, 1.4, true);
+  if (!header) return;
+
+  // Phần đầu phiếu (bản Word thay bằng chữ và bảng sửa được)
+  const i = getSheetInfo();
+  const dots = '......................................';
+  const top = padY + r * 2;
+  if (compact) {
+    compactLines().forEach((line, n) => {
+      const title = n === 1;
+      ctx.font = `${n < 2 ? 'bold ' : ''}${Math.round(r * (title ? 2 : 1.4))}px "Times New Roman", serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(line, (left + right) / 2, top + r * (n * 3.6), right - left);
+    });
+    return;
+  }
+  text('PHIẾU TRẢ LỜI TRẮC NGHIỆM', (left + right) / 2, top, 2.3, true);
+  text(`Kỳ thi: ${i.exam || dots}`, (left + right) / 2, top + r * 3);
+  text(`Bài thi: ${i.subject || '....................'}     Ngày thi: ${i.date || '...../...../........'}`, left, top + r * 6, 1.3, false, 'left');
+  const boxTop = top + r * 8;
+  const boxH = noteY - r * 2 - boxTop;
+  const signW = (right - left) * 0.3;
+  rect(left, boxTop, signW, boxH);
+  [0, 1].forEach((n) => {
+    const y = boxTop + (boxH / 2) * n;
+    if (n) { ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(left + signW, y); ctx.stroke(); }
+    text('Họ tên, chữ ký', left + signW / 2, y + r * 1.5, 1.2);
+    text(`của cán bộ coi thi ${n + 1}`, left + signW / 2, y + r * 3, 1.2);
+  });
+  const x = left + signW + r;
+  rect(x, boxTop, right - x, boxH);
+  infoLines().forEach((line, n) => {
+    ctx.font = `${Math.round(r * 1.3)}px "Times New Roman", serif`;
+    ctx.textAlign = 'left';
+    ctx.fillText(line, x + r, boxTop + (boxH / 6) * (n + 0.5), right - x - r * 2);
+  });
+}
+
+/** Phần đầu gọn cho phiếu 15 phút. */
+function compactLines() {
+  const i = getSheetInfo();
+  const dots = '..............................';
+  return [
+    i.school || `Trường: ${dots}${dots}`,
+    'PHIẾU TRẢ LỜI TRẮC NGHIỆM',
+    `Kiểm tra: ${i.exam || dots}`,
+    `Môn: ${i.subject || '....................'}     Ngày: ${i.date || '...../...../........'}`,
+    `Họ và tên: ${dots}${dots}`,
+    `Lớp: ....................     Điểm: ....................`
+  ];
+}
+
+function infoLines() {
+  const i = getSheetInfo();
+  const dots = '...............................................';
+  return [
+    `1. Hội đồng thi: ${i.school || dots}`,
+    `2. Điểm thi: ${i.school || dots}`,
+    `3. Phòng thi số: ${dots}`,
+    `4. Họ và tên thí sinh: ${dots}`,
+    '5. Ngày sinh: ......../......../............ (Nam/ Nữ).',
+    `6. Chữ ký của thí sinh: ${dots}`
+  ];
+}
+
+export function renderTemplatePrintableCanvas(template, { width = 1414, height = 2000, header = true, scale = 1 } = {}) {
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
   const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
 
   // Nền giấy trắng tinh
   ctx.fillStyle = '#ffffff';
@@ -161,6 +350,10 @@ export function renderTemplatePrintableCanvas(template, { width = 1414, height =
   });
 
   const layout = generateBubbleCoordinates(template);
+  if (template.sheet) {
+    renderBgdSheet(ctx, layout, { padX, padY, innerW, innerH, header, ...template.sheet });
+    return canvas;
+  }
 
   // Tính giới hạn bề rộng tối đa cho tiêu đề ở góc trên trái để không bao giờ đè lên vùng SBD/Mã đề
   let headerMaxW = Math.round(innerW * 0.56);
@@ -286,6 +479,13 @@ export function exportTemplateToPDF(template) {
   }
 
   const doc = new jsPDFCtor({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  // Mẫu có sẵn: in đúng hình như PNG (giữ tiếng Việt có dấu và các khung)
+  if (template.sheet) {
+    const canvas = renderTemplatePrintableCanvas(template, { scale: 2 });
+    doc.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, A4_W_MM, A4_H_MM, undefined, 'FAST');
+    doc.save(`${safeName(template.name || template.id)}.pdf`);
+    return;
+  }
   const padX = FID_MARGIN_MM + FID_SIZE_MM / 2; // 14mm
   const padY = FID_MARGIN_MM + FID_SIZE_MM / 2; // 14mm
   const innerW = A4_W_MM - 2 * padX; // 182mm
@@ -368,6 +568,64 @@ export function exportTemplateToPDF(template) {
 /**
  * 3. Xuất mẫu phiếu dạng Word (.docx) A4 đúng tỉ lệ có đủ 4 ô vuông đen định vị (docx ngoại tuyến).
  */
+async function saveBgdDocx(template, layout, imgBytes, floating, twips, inner) {
+  const { Document, Packer, Paragraph, ImageRun, TextRun, Table, TableRow, TableCell } = window.docx;
+  const info = getSheetInfo();
+  const sbdLeft = Math.min(...layout.bubbles.filter((b) => b.section === 'sbd').map((b) => b.x));
+  const rightMm = ((1 - inner) / 2 + sbdLeft * inner) * A4_W_MM - 9;
+  const width = twips(rightMm - 21);
+  const run = (t, size = 19, bold = false) => new TextRun({ text: t, size, bold, font: 'Times New Roman' });
+  const para = (t, { size, bold, align = 'left', after = 0 } = {}) =>
+    new Paragraph({ alignment: align, spacing: { before: 0, after }, children: [run(t, size, bold)] });
+  const cell = (w, children, extra = {}) => new TableCell({
+    width: { size: w, type: 'dxa' }, margins: { left: 80, right: 40 }, verticalAlign: 'center', children, ...extra
+  });
+  const compact = template.sheet.compact;
+  const signW = Math.round(width * 0.3);
+  const rows = infoLines().map((line, n) => new TableRow({
+    height: { value: twips(6.4), rule: 'atLeast' },
+    children: [
+      ...(n % 3 ? [] : [cell(signW, [
+        para('Họ tên, chữ ký', { size: 17, align: 'center' }),
+        para(`của cán bộ coi thi ${n / 3 + 1}`, { size: 17, align: 'center' })
+      ], { rowSpan: 3, verticalAlign: 'top' })]),
+      cell(width - signW, [para(line.replace(/\.{20,}/, '.........................'), { size: 18 })])
+    ]
+  }));
+  const title = new Paragraph({
+    alignment: 'center',
+    spacing: { before: 0, after: 0 },
+    children: [
+      new ImageRun({ type: 'png', data: imgBytes, transformation: { width: 793, height: 1122 }, floating }),
+      ...(template.sheet.compact
+        ? [run(compactLines()[0], 22, true), new TextRun({ text: 'PHIẾU TRẢ LỜI TRẮC NGHIỆM', break: 1, size: 30, bold: true, font: 'Times New Roman' })]
+        : [run('PHIẾU TRẢ LỜI TRẮC NGHIỆM', 30, true)])
+    ]
+  });
+  const body = compact
+    ? compactLines().flatMap((line, n) => n === 1 ? [] : [n === 0
+      ? title
+      : para(line.replace(/\.{40,}/, '.'.repeat(40)), { size: 22, align: 'center', after: 60 })])
+    : [
+      title,
+      para(`Kỳ thi: ${info.exam || '....................................'}`, { align: 'center' }),
+      para(`Bài thi: ${info.subject || '..................'}     Ngày thi: ${info.date || '...../...../........'}`, { after: 80 }),
+      new Table({ width: { size: width, type: 'dxa' }, columnWidths: [signW, width - signW], rows })
+    ];
+  const doc = new Document({
+    sections: [{
+      properties: {
+        page: {
+          size: { width: 11906, height: 16838 },
+          margin: { top: twips(15), left: twips(21), right: twips(A4_W_MM - rightMm), bottom: twips(8) }
+        }
+      },
+      children: body
+    }]
+  });
+  triggerDownload(await Packer.toBlob(doc), `${safeName(template.name || template.id)}.docx`);
+}
+
 export async function exportTemplateToDOCX(template) {
   const docxLib = window.docx;
   if (!docxLib || !docxLib.Document || !docxLib.Packer) {
@@ -394,6 +652,10 @@ export async function exportTemplateToDOCX(template) {
     behindDocument: true,
     allowOverlap: true
   };
+
+  if (template.sheet) {
+    return saveBgdDocx(template, layout, imgBytes, floating, twips, inner);
+  }
 
   const paragraphs = headerLines().map((line, i) => new Paragraph({
     spacing: { before: 0, after: 40 },
