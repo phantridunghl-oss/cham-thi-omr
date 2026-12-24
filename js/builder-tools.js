@@ -27,7 +27,7 @@ export function attachBuilderTools(builder) {
   };
   builder.onChange = (...args) => {
     clearTimeout(timer);
-    timer = setTimeout(commit, 350); // gộp các thay đổi liên tiếp thành một bước
+    timer = setTimeout(commit, 500); // gộp các thay đổi liên tiếp thành một bước
     notify(...args);
   };
   const travel = (from, to) => {
@@ -219,10 +219,36 @@ export function attachBuilderTools(builder) {
   button('−', 'Thu nhỏ', () => setZoom(zoom - 0.5));
   button('+', 'Phóng to', () => setZoom(zoom + 0.5));
   button('Nhân bản', 'Nhân bản vùng đang chọn', duplicate);
-  button('←', 'Dịch trái', () => nudge(-1, 0));
-  button('→', 'Dịch phải', () => nudge(1, 0));
-  button('↑', 'Dịch lên', () => nudge(0, -1));
-  button('↓', 'Dịch xuống', () => nudge(0, 1));
+  // Bấm một lần dịch một nấc, nhấn giữ thì chạy liên tục và nhanh dần
+  const holdButton = (text, label, dx, dy) => {
+    // click từ bàn phím có detail = 0; chạm và chuột đã xử lý ở pointerdown
+    const b = button(text, label, (e) => { if (!e.detail) nudge(dx, dy); });
+    let timerId = null;
+    const stop = () => { clearTimeout(timerId); timerId = null; };
+    b.style.touchAction = 'none';
+    b.style.userSelect = 'none';
+    b.style.webkitUserSelect = 'none';
+    b.style.webkitTouchCallout = 'none';
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      stop();
+      b.setPointerCapture?.(e.pointerId);
+      nudge(dx, dy);
+      let count = 0;
+      const repeat = () => {
+        const step = ++count > 20 ? 3 : 1;
+        nudge(dx * step, dy * step);
+        timerId = setTimeout(repeat, 60);
+      };
+      timerId = setTimeout(repeat, 350);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) b.addEventListener(type, stop);
+  };
+  holdButton('←', 'Dịch trái', -1, 0);
+  holdButton('→', 'Dịch phải', 1, 0);
+  holdButton('↑', 'Dịch lên', 0, -1);
+  holdButton('↓', 'Dịch xuống', 0, 1);
   button('Chấm thử', 'Chấm thử một ảnh phiếu với mẫu đang vẽ', () => file.click());
   bar.appendChild(file);
   const grid = frame.parentElement;
