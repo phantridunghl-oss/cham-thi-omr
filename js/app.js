@@ -45,6 +45,7 @@ import {
   hitTestBubble
 } from './omr-engine.js';
 import { processSheetImage } from './grade-client.js';
+import { attachBuilderTools } from './builder-tools.js';
 
 import { TemplateBuilderController } from './template-builder.js';
 import {
@@ -61,8 +62,8 @@ import {
 } from './template-io.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.8.0';
-export const APP_VERSION_LABEL = 'v2.8.0';
+export const APP_VERSION = 'v2.9.0';
+export const APP_VERSION_LABEL = 'v2.9.0';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -2139,6 +2140,7 @@ function initTemplateBuilderOnce() {
   const canvas = document.getElementById('builder-canvas');
   if (!canvas) return;
   templateBuilder = new TemplateBuilderController(canvas, renderBuilderInspector);
+  attachBuilderTools(templateBuilder);
 }
 
 function renderBuilderInspector() {

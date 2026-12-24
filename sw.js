@@ -1,5 +1,5 @@
-const APP_VERSION = 'v2.8.0';
-const CACHE_NAME = 'omr-pure-v2.8.0';
+const APP_VERSION = 'v2.9.0';
+const CACHE_NAME = 'omr-pure-v2.9.0';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -11,6 +11,7 @@ const APP_SHELL_ASSETS = [
   './js/scoring.js',
   './js/omr-engine.js',
   './js/grade-client.js',
+  './js/builder-tools.js',
   './js/grade-worker.js',
   './css/tailwind.css',
   './js/template-builder.js',

@@ -685,16 +685,43 @@ function snapBlocks(bin, w, h, bubbles, flip = false) {
   const snapped = [];
   let total = 0;
   for (const list of blocks.values()) {
-    let best = { rank: -1, score: 0, dx: 0, dy: 0 };
-    for (let dy = -15; dy <= 15; dy += 3) {
-      for (let dx = -15; dx <= 15; dx += 3) {
-        const moved = list.map((b) => ({ ...b, x: b.x + dx / w, y: b.y + dy / h }));
-        const score = ringMatchScore(bin, w, h, moved, flip) + ringMatchScore(bin, w, h, moved, flip, 1);
-        const rank = score - 0.001 * Math.hypot(dx, dy);
-        if (rank > best.rank) best = { rank, score, dx, dy };
+    // Tính sẵn các điểm trên viền một lần, khi dò chỉ cần cộng độ lệch nguyên (nhanh hơn nhiều lần)
+    const rays = list.length * 16;
+    const xs = new Int32Array(rays * 5);
+    const ys = new Int32Array(rays * 5);
+    let n = 0;
+    for (const b of list) {
+      for (let i = 0; i < 16; i++) {
+        const a = (i * Math.PI) / 8;
+        for (const d of [-1, 0, 1, -2, 2]) {
+          xs[n] = Math.round(b.x * w + (b.r * w + d) * Math.cos(a));
+          ys[n] = Math.round(b.y * h + (b.r * w + d) * Math.sin(a));
+          n++;
+        }
       }
     }
-    total += ringMatchScore(bin, w, h, list.map((b) => ({ ...b, x: b.x + best.dx / w, y: b.y + best.dy / h })), flip) * list.length;
+    let best = { rank: -1, hit2: 0, dx: 0, dy: 0 };
+    for (let dy = -15; dy <= 15; dy += 3) {
+      for (let dx = -15; dx <= 15; dx += 3) {
+        let hit1 = 0;
+        let hit2 = 0;
+        for (let k = 0; k < n; k += 5) {
+          for (let m = 0; m < 5; m++) {
+            let x = xs[k + m] + dx;
+            let y = ys[k + m] + dy;
+            if (flip) { x = w - 1 - x; y = h - 1 - y; }
+            if (x >= 0 && x < w && y >= 0 && y < h && bin[y * w + x]) {
+              hit2++;
+              if (m < 3) hit1++;
+              break;
+            }
+          }
+        }
+        const rank = (hit1 + hit2) / rays - 0.001 * Math.hypot(dx, dy);
+        if (rank > best.rank) best = { rank, hit2, dx, dy };
+      }
+    }
+    total += (best.hit2 / rays) * list.length;
     for (const b of list) snapped.push({ ...b, x: b.x + best.dx / w, y: b.y + best.dy / h });
   }
   return { bubbles: snapped, score: snapped.length ? total / snapped.length : 0 };
