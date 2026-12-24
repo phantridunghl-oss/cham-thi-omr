@@ -1,0 +1,72 @@
+import { processSheetImage as processOnMainThread } from './omr-engine.js';
+
+const STORAGE_KEYS = ['omr_custom_templates_v1', 'omr_template_calibrations_v1'];
+const jobs = new Map();
+let worker = null;
+let workerStorage = '';
+let workerBroken = typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined';
+let nextId = 0;
+
+function dropWorker(reason) {
+  worker?.terminate();
+  worker = null;
+  jobs.forEach((job) => job.reject(new Error(reason)));
+  jobs.clear();
+}
+
+function getWorker(storage) {
+  const key = JSON.stringify(storage);
+  // Mẫu phiếu hoặc căn chỉnh đổi thì tạo luồng mới để không dùng dữ liệu cũ
+  if (worker && key !== workerStorage && !jobs.size) dropWorker('Đổi mẫu phiếu');
+  if (!worker) {
+    worker = new Worker(new URL('./grade-worker.js', import.meta.url), { type: 'module' });
+    workerStorage = key;
+    worker.onmessage = ({ data }) => {
+      const job = jobs.get(data.id);
+      jobs.delete(data.id);
+      if (data.error) job?.reject(new Error(data.error));
+      else job?.resolve(data.omr);
+    };
+    worker.onerror = () => dropWorker('Luồng nền bị lỗi');
+  }
+  return worker;
+}
+
+function showBusy(on) {
+  let el = document.getElementById('grading-busy');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'grading-busy';
+    el.setAttribute('role', 'status');
+    el.textContent = 'Đang chấm…';
+    el.style.cssText = 'position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 8px);transform:translateX(-50%);z-index:9999;padding:6px 16px;border-radius:999px;background:#0f766e;color:#fff;font:600 13px system-ui;pointer-events:none';
+    document.body.appendChild(el);
+  }
+  el.hidden = !on;
+}
+
+export async function processSheetImage(source, template) {
+  showBusy(true);
+  try {
+    if (!workerBroken) {
+      try {
+        const bitmap = await createImageBitmap(source);
+        const storage = STORAGE_KEYS.map((k) => [k, localStorage.getItem(k)]).filter(([, v]) => v !== null);
+        const target = getWorker(storage);
+        const id = ++nextId;
+        return await new Promise((resolve, reject) => {
+          jobs.set(id, { resolve, reject });
+          target.postMessage({ id, bitmap, template, storage }, [bitmap]);
+        });
+      } catch (err) {
+        console.warn('Chấm ở luồng nền không được, chuyển về luồng chính:', err);
+        workerBroken = true;
+        dropWorker('Dừng luồng nền');
+      }
+    }
+    await new Promise((r) => setTimeout(r, 30)); // kịp vẽ chữ "Đang chấm"
+    return await processOnMainThread(source, template);
+  } finally {
+    showBusy(false);
+  }
+}

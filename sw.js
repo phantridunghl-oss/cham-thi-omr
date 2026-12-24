@@ -1,5 +1,5 @@
-const APP_VERSION = 'v2.7.3';
-const CACHE_NAME = 'omr-pure-v2.7.3';
+const APP_VERSION = 'v2.8.0';
+const CACHE_NAME = 'omr-pure-v2.8.0';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -10,6 +10,9 @@ const APP_SHELL_ASSETS = [
   './js/templates.js',
   './js/scoring.js',
   './js/omr-engine.js',
+  './js/grade-client.js',
+  './js/grade-worker.js',
+  './css/tailwind.css',
   './js/template-builder.js',
   './js/template-io.js',
   './js/template-autodetect.js',
@@ -22,7 +25,6 @@ const APP_SHELL_ASSETS = [
 
 // Thư viện CDN cần cho giao diện và xuất ZIP: phải tải sẵn để chạy được khi mất mạng
 const CDN_ASSETS = [
-  'https://cdn.tailwindcss.com/',
   'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'
 ];
 

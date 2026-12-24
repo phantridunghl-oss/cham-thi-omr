@@ -36,7 +36,6 @@ import {
   loadOpenCV,
   retryLoadOpenCV,
   isOpenCVReady,
-  processSheetImage,
   processSheetImageWithManualCorners,
   reprocessWarpedImage,
   detectCornersOnVideoFrame,
@@ -45,6 +44,7 @@ import {
   renderGradedSheetToBlob,
   hitTestBubble
 } from './omr-engine.js';
+import { processSheetImage } from './grade-client.js';
 
 import { TemplateBuilderController } from './template-builder.js';
 import {
@@ -61,8 +61,8 @@ import {
 } from './template-io.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.7.3';
-export const APP_VERSION_LABEL = 'v2.7.3';
+export const APP_VERSION = 'v2.8.0';
+export const APP_VERSION_LABEL = 'v2.8.0';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
