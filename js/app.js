@@ -61,10 +61,11 @@ import {
   exportStampedFiducialPNG,
   loadPdfForTemplateImport
 } from './template-io.js';
+import { readAnswerKeyFile } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.12.1';
-export const APP_VERSION_LABEL = 'v2.12.1';
+export const APP_VERSION = 'v2.14.1';
+export const APP_VERSION_LABEL = 'v2.14.1';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -1286,6 +1287,37 @@ function handleApplyExcelPaste() {
   showToast(`Đã nhập đáp án cho ${importedCount} mã đề từ Excel.`);
 }
 
+async function handleExcelKeyFile(file) {
+  const exam = getActiveExam();
+  if (!exam) return;
+  const cfg = exam.scoringConfig;
+  try {
+    const parsed = await readAnswerKeyFile(file, {
+      part1: cfg.part1.activeCount, part2: cfg.part2.activeCount, part3: cfg.part3.activeCount
+    });
+    const codes = [];
+    for (const [rawCode, key] of Object.entries(parsed)) {
+      // Đáp án ghi 0801 còn phiếu chỉ có 3 cột mã đề (801)
+      const cols = getTemplate(exam.templateId).sections?.examCode?.cols || 3;
+      const code = (rawCode.length > cols ? rawCode.replace(/^0+(?=\d{3})/, '') : rawCode) || getActiveExamCode(exam);
+      if (!code) return showToast('File không ghi mã đề. Hãy thêm 1 mã đề trước rồi tải lại.');
+      exam.answerKeys[code] = key;
+      codes.push(code);
+    }
+    if (!codes.length) return showToast('Không tìm thấy đáp án. Cột 1 là số câu, các cột sau là từng mã đề.');
+    exam.activeExamCode = codes[0];
+    state.activeCodeByExam[exam.id] = codes[0];
+    saveState();
+    renderAnswerKeysSection(exam);
+    const n = (k, p) => Object.keys(k[p]).length;
+    const first = exam.answerKeys[codes[0]];
+    showToast(`Đã nhập ${codes.length} mã đề (${codes.join(', ')}). Mã ${codes[0]}: P.I ${n(first, 'part1')}, P.II ${n(first, 'part2')}, P.III ${n(first, 'part3')} câu.`);
+  } catch (err) {
+    console.error(err);
+    showToast(err.message || 'Không đọc được file. Hãy lưu lại thành .xlsx rồi thử lại.');
+  }
+}
+
 function renderRosterTable(exam) {
   if (!exam) return;
   const roster = exam.roster || [];
@@ -2129,7 +2161,7 @@ async function openResultInViewer(resultId) {
 
   document.getElementById('viewer-section-breakdown').innerHTML = `
     <div class="flex flex-wrap justify-between gap-2"><span>Phần I (ABCD):</span><strong>${escapeHtml(record.part1.score)} đ (${escapeHtml(record.part1.correctCount)}/${escapeHtml(record.part1.activeCount)} câu)</strong></div>
-    <div class="flex flex-wrap justify-between gap-2"><span>Phần II (Đúng/Sai):</span><strong>${escapeHtml(record.part2.score)} đ (${escapeHtml(record.part2.correctCount)}/${escapeHtml(record.part2.activeCount)} câu trọn ý)</strong></div>
+    <div class="flex flex-wrap justify-between gap-2"><span>Phần II (Đúng/Sai):</span><strong>${escapeHtml(record.part2.score)} đ (${escapeHtml((record.part2.details || []).reduce((n, d) => n + d.matchedSubCount, 0))}/${escapeHtml(record.part2.activeCount * 4)} ý • ${escapeHtml(record.part2.correctCount)}/${escapeHtml(record.part2.activeCount)} câu trọn)</strong></div>
     <div class="flex flex-wrap justify-between gap-2"><span>Phần III (Trả lời ngắn):</span><strong>${escapeHtml(record.part3.score)} đ (${escapeHtml(record.part3.correctCount)}/${escapeHtml(record.part3.activeCount)} câu)</strong></div>
   `;
   document.getElementById('viewer-meta-info').textContent = `${record.sourceLabel || 'Phiếu'} • Xoay tự động: ${record.rotatedDegrees || 0}°`;
@@ -3853,6 +3885,11 @@ function bindEvents() {
   });
   document.getElementById('btn-apply-manual-crop')?.addEventListener('click', applyManualCropAndGrade);
   document.getElementById('btn-export-practice-key')?.addEventListener('click', exportPracticeAnswerKeyFile);
+  document.getElementById('input-excel-key')?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) handleExcelKeyFile(file);
+  });
   document.getElementById('input-import-practice-key')?.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     if (file) handleImportPracticeKeyFile(file);

@@ -1,5 +1,5 @@
-const APP_VERSION = 'v2.12.1';
-const CACHE_NAME = 'omr-pure-v2.12.1';
+const APP_VERSION = 'v2.14.1';
+const CACHE_NAME = 'omr-pure-v2.14.1';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -16,6 +16,7 @@ const APP_SHELL_ASSETS = [
   './css/tailwind.css',
   './js/template-builder.js',
   './js/template-io.js',
+  './js/excel-key.js',
   './js/template-autodetect.js',
   './vendor/jspdf.umd.min.js',
   './vendor/pdf.min.js',
