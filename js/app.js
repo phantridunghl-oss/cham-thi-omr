@@ -64,8 +64,8 @@ import {
 import { readAnswerKeyFile } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.14.1';
-export const APP_VERSION_LABEL = 'v2.14.1';
+export const APP_VERSION = 'v2.14.2';
+export const APP_VERSION_LABEL = 'v2.14.2';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';

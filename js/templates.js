@@ -143,6 +143,78 @@ const abcd = (n, cols, perBlock, extra = {}) => ({
   { id: 'bgd_3_phan', name: 'Mẫu phiếu Bộ GD&ĐT 3 phần (40 - 8 - 6)', shortName: 'Phiếu Bộ GD 3 phần', description: 'Mẫu phiếu in chuẩn Bộ GD&ĐT: SBD 6 cột, Mã đề 3 cột • P.I: 40 câu ABCD • P.II: 8 câu Đúng/Sai • P.III: 6 câu trả lời ngắn', ...three, layoutVersion: 1, photo: true }
 ].forEach(buildSheet);
 
+// Toạ độ đo từ phiếu in sẵn QM 2025 - A4 thật (gốc 12-4-6, tương thích cả bản rút gọn 12-2-4), chuẩn hoá theo 4 ô định vị ngoài cùng
+const QM_2025_A4 = {
+  sbd: rectGrid(0.7570, 0.8555, 0.0930, 0.2720),
+  code: rectGrid(0.9200, 0.9620, 0.0965, 0.2750),
+  p1: [
+    rectGrid(0.0640, 0.2180, 0.3670, 0.5187),
+    rectGrid(0.3120, 0.4660, 0.3670, 0.3833)
+  ],
+  p2: [
+    rectGrid(0.0610, 0.1125, 0.6198, 0.6715),
+    rectGrid(0.1645, 0.2155, 0.6198, 0.6715),
+    rectGrid(0.3090, 0.3610, 0.6198, 0.6715),
+    rectGrid(0.4130, 0.4650, 0.6198, 0.6715)
+  ],
+  p3: [
+    rectGrid(0.0600, 0.1325, 0.7753, 0.9646),
+    rectGrid(0.2248, 0.2978, 0.7753, 0.9646),
+    rectGrid(0.3908, 0.4635, 0.7753, 0.9646),
+    rectGrid(0.5568, 0.6292, 0.7753, 0.9646),
+    rectGrid(0.7250, 0.7975, 0.7753, 0.9646),
+    rectGrid(0.8910, 0.9640, 0.7753, 0.9646)
+  ]
+};
+
+function buildQm2025A4() {
+  const bubbles = [];
+  const add = (section, question, subItem, value, grid, u, v) => {
+    const [x, y] = at(grid, u, v);
+    bubbles.push({ section, question, subItem, value, x, y, r: 0.0092 });
+  };
+  for (let c = 0; c < 6; c++) for (let d = 0; d < 10; d++) add('sbd', null, c, String(d), QM_2025_A4.sbd, c / 5, d / 9);
+  for (let c = 0; c < 3; c++) for (let d = 0; d < 10; d++) add('examCode', null, c, String(d), QM_2025_A4.code, c / 2, d / 9);
+  for (let q = 0; q < 10; q++) {
+    ['A', 'B', 'C', 'D'].forEach((val, o) => add('part1', q + 1, null, val, QM_2025_A4.p1[0], o / 3, q / 9));
+  }
+  for (let q = 0; q < 2; q++) {
+    ['A', 'B', 'C', 'D'].forEach((val, o) => add('part1', 11 + q, null, val, QM_2025_A4.p1[1], o / 3, q));
+  }
+  QM_2025_A4.p2.forEach((grid, q) => {
+    ['a', 'b', 'c', 'd'].forEach((sub, row) => ['Đ', 'S'].forEach((val, o) => add('part2', q + 1, sub, val, grid, o, row / 3)));
+  });
+  QM_2025_A4.p3.forEach((grid, q) => {
+    ['-', ',', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].forEach((val, row) => {
+      const used = val === '-' ? [0] : val === ',' ? [1, 2] : [0, 1, 2, 3];
+      used.forEach((c) => add('part3', q + 1, c, val, grid, c / 3, row / 11));
+    });
+  });
+
+  BUILTIN_TEMPLATES.qm_2025_a4 = {
+    id: 'qm_2025_a4',
+    name: 'Mẫu phiếu QM 2025 - A4 (12 - 4 - 6)',
+    shortName: 'QM 2025 - A4',
+    description: 'Phiếu in sẵn QM 2025 - A4 (dùng được cho cả bản 12-4-6 gốc và bản 12-2-4): SBD 6 cột, Mã đề 3 cột • P.I: 12 câu ABCD • P.II: 4 câu Đúng/Sai • P.III: 6 câu trả lời ngắn',
+    paperSize: 'A4',
+    aspectRatio: 0.707,
+    referenceFrame: 'fiducial_4_corners',
+    fiducials: STANDARD_FIDUCIALS,
+    defaultLimits: { part1: 12, part2: 4, part3: 6 },
+    sheet: { perBlock: 10, compact: false },
+    layoutVersion: 1,
+    sections: {
+      sbd: { label: 'Số báo danh', cols: 6 },
+      examCode: { label: 'Mã đề thi', cols: 3 },
+      part1: { label: 'Phần I', totalQuestions: 12 },
+      part2: { label: 'Phần II', totalQuestions: 4 },
+      part3: { label: 'Phần III', totalQuestions: 6, colsPerQuestion: 4 }
+    },
+    customBubbles: bubbles
+  };
+}
+buildQm2025A4();
+
 export const TEMPLATES = { ...BUILTIN_TEMPLATES };
 
 function safeReadStorage(key, fallback) {

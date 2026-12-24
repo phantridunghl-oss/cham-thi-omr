@@ -128,17 +128,17 @@ function quadArea(pts) {
 /** Ô định vị thật: ô đen đặc được bao quanh bởi giấy sáng (loại hoa văn nền bàn). */
 function isOnPaper(gray, w, h, c) {
   const at = (x, y) => gray[Math.max(0, Math.min(h - 1, Math.round(y))) * w + Math.max(0, Math.min(w - 1, Math.round(x)))];
-  const core = at(c.x, c.y);
+  const core = Math.min(at(c.x, c.y), at(c.x - c.bw * 0.25, c.y), at(c.x + c.bw * 0.25, c.y));
   let bright = 0;
   for (let i = 0; i < 16; i++) {
     const a = (i * Math.PI) / 8;
     const dx = Math.cos(a);
     const dy = Math.sin(a);
     const k = 1.2 / Math.max(Math.abs(dx), Math.abs(dy)); // chu vi hình vuông lớn hơn ô
-    const v = at(c.x + dx * k * c.bw * 0.85, c.y + dy * k * c.bh * 0.85);
-    if (v > core + 45 && v > 105) bright++;
+    const v = at(c.x + dx * k * c.bw * 0.68, c.y + dy * k * c.bh * 0.68);
+    if (v > core + 30 && v > 80) bright++;
   }
-  return bright >= 15;
+  return bright >= 11;
 }
 
 /** Khung bao vùng giấy trắng lớn nhất (sáng và ít màu), hoặc null. */
@@ -252,18 +252,22 @@ function matchCornersToTemplate(imageData, bubbles) {
 
 /** Phiếu khớp mẫu có sẵn khác hơn hẳn mẫu đang chọn thì báo, tránh chấm sai cả xấp. */
 function findBetterTemplate(best, template) {
-  const builtIn = ['bgd_3_phan', 'thpt_2025_3_phan'];
+  const builtIn = ['bgd_3_phan', 'thpt_2025_3_phan', 'qm_2025_a4'];
   if (!builtIn.includes(template.id)) return null;
-  const otherId = builtIn.find((id) => id !== template.id);
   const { canvas } = best;
   const data = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
   const bin = adaptiveThresholdBinary(rgbaToGray(data.data, canvas.width, canvas.height), canvas.width, canvas.height, 20, 0.85, 14, 175);
-  const { bubbles } = generateBubbleCoordinates(getTemplate(otherId));
-  const score = Math.max(
-    snapBlocks(bin, canvas.width, canvas.height, bubbles, false).score,
-    snapBlocks(bin, canvas.width, canvas.height, bubbles, true).score
-  );
-  return score > best.score + 0.08 ? otherId : null;
+  let bestOther = null;
+  for (const otherId of builtIn) {
+    if (otherId === template.id) continue;
+    const { bubbles } = generateBubbleCoordinates(getTemplate(otherId));
+    const score = Math.max(
+      snapBlocks(bin, canvas.width, canvas.height, bubbles, false).score,
+      snapBlocks(bin, canvas.width, canvas.height, bubbles, true).score
+    );
+    if (!bestOther || score > bestOther.score) bestOther = { id: otherId, score };
+  }
+  return bestOther && bestOther.score > best.score + 0.08 ? bestOther.id : null;
 }
 
 function findCornerCandidates(imageData) {
@@ -286,12 +290,31 @@ export function detectFiducialCornersFromImageData(imageData) {
   return findCornerCandidates(imageData)[0] || null;
 }
 
+/** Nối khe trắng hẹp (<= maxGap px) theo chiều ngang để gộp các ô định vị tách đôi (kiểu || trên phiếu QM 2025 - A4). */
+function bridgeHorizontalGaps(bin, w, h, maxGap) {
+  if (maxGap <= 0) return bin;
+  const out = new Uint8Array(bin);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    let lastDark = -1;
+    for (let x = 0; x < w; x++) {
+      if (bin[row + x]) {
+        if (lastDark >= 0 && x - lastDark > 1 && x - lastDark - 1 <= maxGap) {
+          for (let k = lastDark + 1; k < x; k++) out[row + k] = 1;
+        }
+        lastDark = x;
+      }
+    }
+  }
+  return out;
+}
+
 function detectCornersInRegion(imageData, blobsOnly = false) {
   const { data, width: w, height: h } = imageData;
   const imgArea = w * h;
   const gray = rgbaToGray(data, w, h);
   const radius = Math.max(8, Math.round(Math.min(w, h) * 0.028));
-  const bin = adaptiveThresholdBinary(gray, w, h, radius, 0.80, 16, 155);
+  const bin = bridgeHorizontalGaps(adaptiveThresholdBinary(gray, w, h, radius, 0.80, 16, 155), w, h, Math.max(2, Math.round(Math.min(w, h) * 0.006)));
 
   const visited = new Uint8Array(imgArea);
   const stack = new Int32Array(imgArea);
@@ -441,7 +464,7 @@ export function detectFiducialCornersPartial(imageData) {
   const imgArea = w * h;
   const gray = rgbaToGray(data, w, h);
   const radius = Math.max(8, Math.round(Math.min(w, h) * 0.028));
-  const bin = adaptiveThresholdBinary(gray, w, h, radius, 0.80, 16, 155);
+  const bin = bridgeHorizontalGaps(adaptiveThresholdBinary(gray, w, h, radius, 0.80, 16, 155), w, h, Math.max(2, Math.round(Math.min(w, h) * 0.006)));
 
   const visited = new Uint8Array(imgArea);
   const stack = new Int32Array(imgArea);
