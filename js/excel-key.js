@@ -120,3 +120,488 @@ export async function readAnswerKeyFile(file, max) {
   if (name.endsWith('.docx')) return mergeTables(await readDocx(file), max);
   return mergeTables([name.endsWith('.csv') ? await readCsv(file) : await readXlsx(file)], max);
 }
+
+// ============================================================================
+// XUẤT FILE ĐÁP ÁN MẪU (.xlsx / .docx / .csv) THEO ĐÚNG CẤU HÌNH KỲ THI HIỆN TẠI
+// ============================================================================
+
+function safeFileSlug(name, fallback = 'ky-thi') {
+  return String(name || fallback)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase() || fallback;
+}
+
+function xmlEscape(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function colLetter(idx) {
+  let n = idx + 1;
+  let out = '';
+  while (n > 0) {
+    const r = (n - 1) % 26;
+    out = String.fromCharCode(65 + r) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+/**
+ * Dựng bảng dòng mẫu theo đúng số câu và mã đề của kỳ thi đang chọn.
+ * Nếu kỳ thi đã nhập sẵn một phần đáp án, giữ nguyên vào file để giáo viên sửa/bổ sung thêm mã đề.
+ */
+export function buildAnswerKeyTemplateRows(exam) {
+  const cfg = exam?.scoringConfig || {};
+  const p1 = Math.max(0, Number(cfg.part1?.activeCount ?? 12));
+  const p2 = Math.max(0, Number(cfg.part2?.activeCount ?? 4));
+  const p3 = Math.max(0, Number(cfg.part3?.activeCount ?? 6));
+  const existingCodes = Object.keys(exam?.answerKeys || {});
+  const codes = [...existingCodes];
+  let nextNum = existingCodes.length && /^\d+$/.test(existingCodes[existingCodes.length - 1])
+    ? Number(existingCodes[existingCodes.length - 1]) + 1
+    : 101;
+  while (codes.length < 4) {
+    const candidate = String(nextNum++);
+    if (!codes.includes(candidate)) codes.push(candidate);
+  }
+
+  const rows = [['Câu', ...codes]];
+  const keyOf = (code) => exam?.answerKeys?.[code] || {};
+
+  if (p1 > 0) {
+    rows.push(['Phần I (điền A, B, C, D)', ...codes.map(() => '')]);
+    for (let q = 1; q <= p1; q++) {
+      rows.push([String(q), ...codes.map((c) => String(keyOf(c).part1?.[q] || ''))]);
+    }
+  }
+  if (p2 > 0) {
+    rows.push(['Phần II (điền ĐSĐS)', ...codes.map(() => '')]);
+    for (let q = 1; q <= p2; q++) {
+      rows.push([String(q), ...codes.map((c) => {
+        const sub = keyOf(c).part2?.[q];
+        if (!sub) return '';
+        const str = ['a', 'b', 'c', 'd'].map((k) => sub[k] || '').join('');
+        return str.length === 4 ? str : '';
+      })]);
+    }
+  }
+  if (p3 > 0) {
+    rows.push(['Phần III (điền số, VD: -2,5 hoặc 63,4)', ...codes.map(() => '')]);
+    for (let q = 1; q <= p3; q++) {
+      rows.push([String(q), ...codes.map((c) => String(keyOf(c).part3?.[q] || ''))]);
+    }
+  }
+  return { rows, codes, counts: { p1, p2, p3 } };
+}
+
+/** Xuất file Excel mẫu (.xlsx) chuẩn OpenXML để giáo viên điền rồi tải lại lên app. */
+export async function exportAnswerKeyTemplateXlsx(exam) {
+  if (!window.JSZip) {
+    throw new Error('Bộ tạo file Excel (.xlsx) chưa sẵn sàng. Hãy kết nối mạng rồi thử lại hoặc dùng nút Mẫu CSV.');
+  }
+  const { rows, codes } = buildAnswerKeyTemplateRows(exam);
+  const colCount = codes.length + 1;
+
+  const sheetRowsXml = rows.map((row, rIdx) => {
+    const rNum = rIdx + 1;
+    const isHeader = rIdx === 0;
+    const isSection = rIdx > 0 && /^Phần\s+/i.test(String(row[0] || ''));
+    const styleId = isHeader ? 1 : isSection ? 2 : 0;
+    const cellsXml = row.map((val, cIdx) => {
+      const ref = `${colLetter(cIdx)}${rNum}`;
+      return `<c r="${ref}" t="inlineStr" s="${styleId}"><is><t>${xmlEscape(val)}</t></is></c>`;
+    }).join('');
+    return `<row r="${rNum}">${cellsXml}</row>`;
+  }).join('');
+
+  const colsXml = [
+    '<col min="1" max="1" width="36" customWidth="1"/>',
+    `<col min="2" max="${colCount}" width="14" customWidth="1"/>`
+  ].join('');
+
+  const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <cols>${colsXml}</cols>
+  <sheetData>${sheetRowsXml}</sheetData>
+</worksheet>`;
+
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="2">
+    <font><sz val="11"/><name val="Calibri"/></font>
+    <font><b/><sz val="11"/><name val="Calibri"/></font>
+  </fonts>
+  <fills count="4">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/></patternFill></fill>
+  </fills>
+  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="3">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"><alignment horizontal="center"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left"/></xf>
+  </cellXfs>
+</styleSheet>`;
+
+  const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets><sheet name="DapAn" sheetId="1" r:id="rId1"/></sheets>
+</workbook>`;
+
+  const wbRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+
+  const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`;
+
+  const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>`;
+
+  const zip = new window.JSZip();
+  zip.file('[Content_Types].xml', contentTypesXml);
+  zip.file('_rels/.rels', rootRelsXml);
+  zip.file('xl/workbook.xml', workbookXml);
+  zip.file('xl/_rels/workbook.xml.rels', wbRelsXml);
+  zip.file('xl/styles.xml', stylesXml);
+  zip.file('xl/worksheets/sheet1.xml', sheetXml);
+
+  const blob = await zip.generateAsync({
+    type: 'blob',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  });
+  const filename = `mau-dap-an-${safeFileSlug(exam?.name)}.xlsx`;
+  downloadBlob(blob, filename);
+  return filename;
+}
+
+/** Xuất file Word mẫu (.docx) dùng thư viện docx ngoại tuyến sẵn có trong app. */
+export async function exportAnswerKeyTemplateDocx(exam) {
+  if (!window.docx) {
+    throw new Error('Thư viện xuất Word (.docx) chưa sẵn sàng. Vui lòng tải lại trang.');
+  }
+  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, ShadingType } = window.docx;
+  const { rows } = buildAnswerKeyTemplateRows(exam);
+
+  const tableRows = rows.map((row, rIdx) => {
+    const isHeader = rIdx === 0;
+    const isSection = rIdx > 0 && /^Phần\s+/i.test(String(row[0] || ''));
+    const shading = isHeader
+      ? { fill: 'E2E8F0', type: ShadingType.CLEAR, color: 'auto' }
+      : isSection
+        ? { fill: 'F1F5F9', type: ShadingType.CLEAR, color: 'auto' }
+        : undefined;
+
+    return new TableRow({
+      tableHeader: isHeader,
+      children: row.map((cellText, cIdx) => new TableCell({
+        shading,
+        children: [
+          new Paragraph({
+            alignment: cIdx === 0 && isSection ? AlignmentType.LEFT : AlignmentType.CENTER,
+            children: [
+              new TextRun({
+                text: String(cellText ?? ''),
+                bold: isHeader || isSection,
+                size: 22,
+                font: 'Times New Roman'
+              })
+            ]
+          })
+        ]
+      }))
+    });
+  });
+
+  const doc = new Document({
+    sections: [{
+      children: [
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { after: 120 },
+          children: [new TextRun({ text: `MẪU BẢNG ĐÁP ÁN — ${exam?.name || 'KỲ THI MỚI'}`, bold: true, size: 28, font: 'Times New Roman' })]
+        }),
+        new Paragraph({
+          spacing: { after: 80 },
+          children: [new TextRun({ text: 'Hướng dẫn: Giữ nguyên cột "Câu" và dòng tiêu đề mã đề (có thể thêm cột cho các mã đề khác). Phần I điền A/B/C/D; Phần II điền 4 ký tự ĐSĐS; Phần III điền số (dùng dấu phẩy cho số thập phân, VD: 63,4 hoặc -2,5). Lưu dạng .docx rồi tải lên app.', italics: true, size: 20, font: 'Times New Roman' })]
+        }),
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          rows: tableRows
+        })
+      ]
+    }]
+  });
+
+  const blob = await Packer.toBlob(doc);
+  const filename = `mau-dap-an-${safeFileSlug(exam?.name)}.docx`;
+  downloadBlob(blob, filename);
+  return filename;
+}
+
+/** Xuất file CSV mẫu (.csv, UTF-8 BOM) hoạt động 100% ngoại tuyến không cần JSZip. */
+export function exportAnswerKeyTemplateCsv(exam) {
+  const { rows } = buildAnswerKeyTemplateRows(exam);
+  const csv = '\uFEFF' + rows.map((row) =>
+    row.map((v) => {
+      const s = String(v ?? '');
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    }).join(',')
+  ).join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const filename = `mau-dap-an-${safeFileSlug(exam?.name)}.csv`;
+  downloadBlob(blob, filename);
+  return filename;
+}
+
+// ============================================================================
+// NHẬP & XUẤT FILE MẪU DANH SÁCH THÍ SINH (.xlsx / .docx / .csv)
+// ============================================================================
+
+export function parseRosterRows(rows) {
+  if (!Array.isArray(rows) || !rows.length) return [];
+  let sbdCol = 0;
+  let nameCol = 1;
+  let firstNameCol = -1;
+  let classCol = 2;
+  let startRow = 0;
+
+  // Tự nhận diện dòng tiêu đề nếu có (kể cả file có cột STT hoặc tách Họ đệm / Tên)
+  for (let r = 0; r < Math.min(5, rows.length); r++) {
+    const norm = rows[r].map((c) => String(c || '').trim().toLowerCase());
+    const idxSbd = norm.findIndex((c) => /^(sbd|số báo danh|so bao danh|mã hs|ma hs)$/.test(c));
+    const idxFull = norm.findIndex((c) => /^(họ và tên|ho va ten|họ tên|ho ten|tên học sinh|ten hoc sinh|họ đệm|ho dem)$/.test(c));
+    if (idxSbd >= 0 || idxFull >= 0) {
+      sbdCol = idxSbd >= 0 ? idxSbd : 0;
+      nameCol = idxFull >= 0 ? idxFull : sbdCol + 1;
+      const idxTen = norm.findIndex((c, i) => i !== nameCol && /^(tên|ten)$/.test(c));
+      if (idxTen >= 0) firstNameCol = idxTen;
+      const idxCls = norm.findIndex((c) => /^(lớp|lop|class|đơn vị|don vi)$/.test(c));
+      classCol = idxCls >= 0 ? idxCls : (firstNameCol >= 0 ? firstNameCol + 1 : nameCol + 1);
+      startRow = r + 1;
+      break;
+    }
+  }
+
+  const out = [];
+  for (let r = startRow; r < rows.length; r++) {
+    const row = rows[r];
+    if (!row || !row.length) continue;
+    const sbd = String(row[sbdCol] ?? '').trim();
+    if (!sbd || /^(sbd|số báo danh|so bao danh|stt)$/i.test(sbd)) continue;
+    const partA = String(row[nameCol] ?? '').trim();
+    const partB = firstNameCol >= 0 ? String(row[firstNameCol] ?? '').trim() : '';
+    const name = [partA, partB].filter(Boolean).join(' ').trim();
+    const className = String(row[classCol] ?? '').trim();
+    out.push({ sbd, name: name || '(Chưa rõ tên)', className });
+  }
+  return out;
+}
+
+export async function readRosterFile(file) {
+  const name = String(file.name || '').toLowerCase();
+  if (name.endsWith('.xls')) throw new Error('File .xls đời cũ chưa đọc được. Hãy lưu lại thành .xlsx.');
+  if (name.endsWith('.doc')) throw new Error('File .doc đời cũ chưa đọc được. Hãy lưu lại thành .docx.');
+  if (name.endsWith('.docx')) {
+    const tables = await readDocx(file);
+    return tables.flatMap((t) => parseRosterRows(t));
+  }
+  const rows = name.endsWith('.csv') ? await readCsv(file) : await readXlsx(file);
+  return parseRosterRows(rows);
+}
+
+export function buildRosterTemplateRows(exam) {
+  const rows = [['SBD', 'Họ và tên', 'Lớp']];
+  const roster = exam?.roster || [];
+  if (roster.length) {
+    for (const st of roster) rows.push([st.sbd || '', st.name || '', st.className || '']);
+  } else {
+    rows.push(
+      ['000001', 'Nguyễn Văn An', '10A1'],
+      ['000002', 'Trần Thị Bình', '10A1'],
+      ['000003', 'Lê Minh Châu', '10A2']
+    );
+  }
+  return rows;
+}
+
+export async function exportRosterTemplateXlsx(exam) {
+  if (!window.JSZip) {
+    throw new Error('Bộ tạo file Excel (.xlsx) chưa sẵn sàng. Hãy kết nối mạng rồi thử lại hoặc dùng nút Mẫu CSV.');
+  }
+  const rows = buildRosterTemplateRows(exam);
+  const sheetRowsXml = rows.map((row, rIdx) => {
+    const rNum = rIdx + 1;
+    const styleId = rIdx === 0 ? 1 : 0;
+    const cellsXml = row.map((val, cIdx) => {
+      const ref = `${colLetter(cIdx)}${rNum}`;
+      return `<c r="${ref}" t="inlineStr" s="${styleId}"><is><t>${xmlEscape(val)}</t></is></c>`;
+    }).join('');
+    return `<row r="${rNum}">${cellsXml}</row>`;
+  }).join('');
+
+  const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <cols>
+    <col min="1" max="1" width="14" customWidth="1"/>
+    <col min="2" max="2" width="28" customWidth="1"/>
+    <col min="3" max="3" width="12" customWidth="1"/>
+  </cols>
+  <sheetData>${sheetRowsXml}</sheetData>
+</worksheet>`;
+
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="2">
+    <font><sz val="11"/><name val="Calibri"/></font>
+    <font><b/><sz val="11"/><name val="Calibri"/></font>
+  </fonts>
+  <fills count="3">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></fgColor></patternFill></fill>
+  </fills>
+  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="2">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+  </cellXfs>
+</styleSheet>`;
+
+  const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets><sheet name="DanhSach" sheetId="1" r:id="rId1"/></sheets>
+</workbook>`;
+
+  const wbRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+
+  const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`;
+
+  const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>`;
+
+  const zip = new window.JSZip();
+  zip.file('[Content_Types].xml', contentTypesXml);
+  zip.file('_rels/.rels', rootRelsXml);
+  zip.file('xl/workbook.xml', workbookXml);
+  zip.file('xl/_rels/workbook.xml.rels', wbRelsXml);
+  zip.file('xl/styles.xml', stylesXml);
+  zip.file('xl/worksheets/sheet1.xml', sheetXml);
+
+  const blob = await zip.generateAsync({
+    type: 'blob',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  });
+  const filename = `mau-danh-sach-hs-${safeFileSlug(exam?.name)}.xlsx`;
+  downloadBlob(blob, filename);
+  return filename;
+}
+
+export async function exportRosterTemplateDocx(exam) {
+  if (!window.docx) {
+    throw new Error('Thư viện xuất Word (.docx) chưa sẵn sàng. Vui lòng tải lại trang.');
+  }
+  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, ShadingType } = window.docx;
+  const rows = buildRosterTemplateRows(exam);
+
+  const tableRows = rows.map((row, rIdx) => {
+    const isHeader = rIdx === 0;
+    const shading = isHeader ? { fill: 'E2E8F0', type: ShadingType.CLEAR, color: 'auto' } : undefined;
+    return new TableRow({
+      tableHeader: isHeader,
+      children: row.map((cellText, cIdx) => new TableCell({
+        shading,
+        children: [
+          new Paragraph({
+            alignment: cIdx === 1 && !isHeader ? AlignmentType.LEFT : AlignmentType.CENTER,
+            children: [
+              new TextRun({ text: String(cellText ?? ''), bold: isHeader, size: 22, font: 'Times New Roman' })
+            ]
+          })
+        ]
+      }))
+    });
+  });
+
+  const doc = new Document({
+    sections: [{
+      children: [
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { after: 120 },
+          children: [new TextRun({ text: `MẪU DANH SÁCH THÍ SINH — ${exam?.name || 'KỲ THI MỚI'}`, bold: true, size: 28, font: 'Times New Roman' })]
+        }),
+        new Paragraph({
+          spacing: { after: 80 },
+          children: [new TextRun({ text: 'Hướng dẫn: Giữ 3 cột SBD, Họ và tên, Lớp (hoặc giữ nguyên bảng từ phần mềm quản lý có cột SBD và Họ tên). Lưu dạng .docx rồi tải lên app.', italics: true, size: 20, font: 'Times New Roman' })]
+        }),
+        new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: tableRows })
+      ]
+    }]
+  });
+
+  const blob = await Packer.toBlob(doc);
+  const filename = `mau-danh-sach-hs-${safeFileSlug(exam?.name)}.docx`;
+  downloadBlob(blob, filename);
+  return filename;
+}
+
+export function exportRosterTemplateCsv(exam) {
+  const rows = buildRosterTemplateRows(exam);
+  const csv = '\uFEFF' + rows.map((row) =>
+    row.map((v) => {
+      const s = String(v ?? '');
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    }).join(',')
+  ).join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const filename = `mau-danh-sach-hs-${safeFileSlug(exam?.name)}.csv`;
+  downloadBlob(blob, filename);
+  return filename;
+}

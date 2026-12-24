@@ -1,0 +1,84 @@
+# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.15.1
+
+Ứng dụng web tiến bộ (PWA) chấm phiếu trả lời trắc nghiệm **thuần JavaScript + HTML5 Canvas 2D**, hoạt động **100% ngoại tuyến** trên điện thoại và máy tính, không cần máy chủ, dữ liệu lưu riêng tư ngay trên thiết bị.
+
+---
+
+## Tính năng chính
+
+- **Lõi nhận diện OMR thuần JS (không cần OpenCV):** tự động cân bằng sáng cục bộ, bắt 4 ô định vị góc (hỗ trợ cả ô vuông đặc lẫn ô tách đôi `||` trên bản in photo), nắn phẳng phối cảnh, tự xoay chiều 180°/90°, bỏ qua mực đỏ chấm tự luận và tự căn chỉnh từng khối ô tròn (`snapBlocks`).
+- **16 mẫu phiếu chuẩn có sẵn + tự thiết kế mẫu ngoài:**
+  - **THPT 2025 (3 phần):** 40 ABCD • 8 Đúng/Sai • 6 Trả lời ngắn
+  - **Bộ GD&ĐT 3 phần (40 - 8 - 6):** khớp tọa độ phiếu in sẵn chuẩn Bộ GD&ĐT
+  - **QM 2025 - A4 (12 - 4 - 6):** khớp cả bản gốc `12–4–6` và bản rút gọn `12–2–4`
+  - **THCS / Kiểm tra định kỳ 2025:** 28 ABCD • 4 Đúng/Sai • 4 Trả lời ngắn
+  - **Các mẫu ABCD truyền thống & kiểm tra nhanh:** 10, 15, 20, 25, 30, 40, 45, 50, 60 (Tiếng Anh), 80, 100, 120 câu
+  - Tùy chỉnh *Thông tin in trên phiếu* (tên trường, kỳ thi, môn, ngày) và xuất thẳng ra **PDF A4**, **Word (.docx)**, **PNG**, **JSON**.
+- **Nhập & Xuất mẫu Đáp án linh hoạt:**
+  - Chọn tay từng ô, dán nhanh từ Excel, **tải file đáp án `.xlsx` / `.docx` / `.csv`**, hoặc **quét phiếu đáp án mẫu** (tờ phiếu OMR có 4 ô định vị đã tô sẵn đáp án).
+  - **Xuất file mẫu đáp án (`.xlsx`, `.docx`, `.csv`)** tạo sẵn 4 mã đề theo đúng số câu của kỳ thi đang chọn (giữ nguyên các đáp án đã nhập sẵn nếu có) để giáo viên điền trên máy tính/điện thoại rồi tải ngược lên app.
+- **Nhập & Xuất mẫu Danh sách học sinh:**
+  - **Tải file danh sách (`.xlsx`, `.docx`, `.csv`)** hỗ trợ tự nhận diện cột `SBD`, `Họ và tên` (kể cả khi tách `Họ đệm` / `Tên` hoặc có cột `STT`), `Lớp`, hoặc dán nhanh từ Excel.
+  - **Xuất file mẫu danh sách (`.xlsx`, `.docx`, `.csv`)** cho giáo viên làm theo.
+- **Chấm bài thông minh & Thống kê chi tiết:**
+  - Quét trực tiếp bằng Camera (tự chụp khi giữ yên 0,5 giây, đọc điểm bằng giọng nói) hoặc tải hàng loạt ảnh chụp sẵn.
+  - Phần II hiển thị rõ cả số ý đúng và số câu trọn ý (VD: `3.5 đ (14/16 ý • 2/4 câu trọn)`).
+  - Tự cảnh báo nhầm mẫu phiếu, trùng SBD, tô đúp/mờ, thiếu góc; cho phép bấm sửa trực tiếp trên ảnh kết quả, căn 4 góc thủ công hoặc bật Lưới căn chỉnh tọa độ.
+  - Xuất báo cáo nhanh gửi Zalo, bảng điểm **Excel (CSV)**, gói ảnh phiếu trả bài (`.zip`), tệp đáp án luyện tập (`.key.json`) và sao lưu/khôi phục toàn bộ dữ liệu (`.json`).
+
+---
+
+## Quy ước định dạng file Excel / Word / CSV tải lên
+
+### 1. File Đáp án (`.xlsx`, `.docx`, `.csv`)
+Bạn có thể bấm **Tải mẫu Excel (.xlsx)**, **Tải mẫu Word (.docx)** hoặc **Mẫu CSV** ngay trong mục **Kỳ thi → 2. Đáp án** để lấy file dựng sẵn 4 mã đề khớp đúng kỳ thi.
+
+| Câu | 101 | 102 | 103 | 104 |
+| :--- | :---: | :---: | :---: | :---: |
+| **Phần I (điền A, B, C, D)** | | | | |
+| 1 | B | C | A | D |
+| 2 | C | A | D | B |
+| **Phần II (điền ĐSĐS)** | | | | |
+| 1 | ĐSĐS | SĐSĐ | ĐĐSS | SSĐĐ |
+| **Phần III (điền số, VD: -2,5 hoặc 63,4)** | | | | |
+| 1 | 7 | 4 | 2 | -1,5 |
+| 2 | 63,4 | 24 | 72,1 | 0,25 |
+
+- Cột 1 là số câu, các cột tiếp theo là từng mã đề (hỗ trợ cả mã 4 số như `0801` → tự chuẩn hóa về `801` theo số cột mã đề của phiếu).
+- Lưu ý: định dạng `.xls` / `.doc` đời cũ cần lưu lại thành `.xlsx` / `.docx` trước khi tải lên.
+
+### 2. File Danh sách thí sinh (`.xlsx`, `.docx`, `.csv`)
+Bấm **Tải mẫu Excel (.xlsx)**, **Tải mẫu Word (.docx)** hoặc **Mẫu CSV** trong mục **Kỳ thi → 3. Danh sách**:
+
+| SBD | Họ và tên | Lớp |
+| :---: | :--- | :---: |
+| 000001 | Nguyễn Văn An | 10A1 |
+| 000002 | Trần Thị Bình | 10A1 |
+| 000003 | Lê Minh Châu | 10A2 |
+
+---
+
+## Cách cập nhật lên GitHub Pages
+
+1. Đặt cả hai tệp `omr-grader-pwa-v2_15_0.zip` và `day-len-git-v2_15_0.ps1` vào thư mục `Downloads`.
+2. Mở **PowerShell** và chạy:
+```powershell
+powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_15_0.ps1"
+```
+3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.14.2`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.15.1` mới nhất (dữ liệu đã chấm không bị mất).
+
+---
+
+## Lịch sử phiên bản gần đây
+
+- **v2.15.1:** Thêm xuất file mẫu đáp án 4 mã đề (`.xlsx`, `.docx`, `.csv`); thêm nhập file & xuất file mẫu danh sách học sinh (`.xlsx`, `.docx`, `.csv`); cập nhật hướng dẫn trong app và `README.md`.
+- **v2.14.2:** Thêm mẫu phiếu chuẩn **QM 2025 - A4 (12–4–6 / 12–2–4)**; cải tiến bắt 4 góc định vị cho ô tách đôi (`||`) và vùng bóng đổ/viền khung ngoài.
+- **v2.14.1:** Hiển thị thêm tổng số ý đúng ở Phần II Đúng/Sai.
+- **v2.14.0:** Hỗ trợ nhập file đáp án Word (`.docx`) và tự chuẩn hóa mã đề 4 chữ số.
+- **v2.13.0:** Thêm nút tải file đáp án Excel/CSV trực tiếp trên điện thoại.
+- **v2.12.0 – v2.12.1:** Chuẩn hóa xuất in PDF/Word/PNG giống phiếu thật cho toàn bộ mẫu có sẵn và nắn thẳng tọa độ lưới.
+
+
+### Cập nhật v2.15.1
+- Bổ sung vòng tròn màu vàng chỉ đáp án đúng và nhãn `ĐA:` ngay phía trên các câu Phần III khi học sinh tô sai hoặc bỏ trống.
+- Nâng cấp lõi nhận diện OMR: căn chỉnh lưới ô tròn mịn từng 1px (2 bước thô → mịn) và kết hợp phân tích độ tối lõi xám để đọc tốt hơn bút chì tô mờ, phiếu bị bóng tối mà vẫn chống nhận nhầm vết tẩy.

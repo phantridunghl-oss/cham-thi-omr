@@ -799,26 +799,41 @@ function snapBlocks(bin, w, h, bubbles, flip = false) {
         }
       }
     }
-    let best = { rank: -1, hit2: 0, dx: 0, dy: 0 };
-    const reach = list[0].section.startsWith('part') ? 15 : 9;
-    for (let dy = -reach; dy <= reach; dy += 3) {
-      for (let dx = -reach; dx <= reach; dx += 3) {
-        let hit1 = 0;
-        let hit2 = 0;
-        for (let k = 0; k < n; k += 5) {
-          for (let m = 0; m < 5; m++) {
-            let x = xs[k + m] + dx;
-            let y = ys[k + m] + dy;
-            if (flip) { x = w - 1 - x; y = h - 1 - y; }
-            if (x >= 0 && x < w && y >= 0 && y < h && bin[y * w + x]) {
-              hit2++;
-              if (m < 3) hit1++;
-              break;
-            }
+    const evalShift = (dx, dy) => {
+      let hit1 = 0;
+      let hit2 = 0;
+      for (let k = 0; k < n; k += 5) {
+        for (let m = 0; m < 5; m++) {
+          let x = xs[k + m] + dx;
+          let y = ys[k + m] + dy;
+          if (flip) { x = w - 1 - x; y = h - 1 - y; }
+          if (x >= 0 && x < w && y >= 0 && y < h && bin[y * w + x]) {
+            hit2++;
+            if (m < 3) hit1++;
+            break;
           }
         }
-        const rank = (hit1 + hit2) / rays - 0.001 * Math.hypot(dx, dy);
-        if (rank > best.rank) best = { rank, hit2, dx, dy };
+      }
+      const rank = (hit1 + hit2) / rays - 0.001 * Math.hypot(dx, dy);
+      return { rank, hit2, dx, dy };
+    };
+    let best = { rank: -1, hit2: 0, dx: 0, dy: 0 };
+    const reach = list[0].section.startsWith('part') ? 15 : 10;
+    // Bước 1: dò thô bước 3px
+    for (let dy = -reach; dy <= reach; dy += 3) {
+      for (let dx = -reach; dx <= reach; dx += 3) {
+        const cur = evalShift(dx, dy);
+        if (cur.rank > best.rank) best = cur;
+      }
+    }
+    // Bước 2: tinh chỉnh mịn từng 1px quanh vị trí tốt nhất để khóa tâm ô tròn chính xác
+    const baseDx = best.dx;
+    const baseDy = best.dy;
+    for (let dy = baseDy - 2; dy <= baseDy + 2; dy++) {
+      for (let dx = baseDx - 2; dx <= baseDx + 2; dx++) {
+        if (dx === baseDx && dy === baseDy) continue;
+        const cur = evalShift(dx, dy);
+        if (cur.rank > best.rank) best = cur;
       }
     }
     total += (best.hit2 / rays) * list.length;
@@ -861,9 +876,11 @@ function autoOrientWarpedCanvas(warpedCanvas, template, calibrationOverride = nu
 // 4. ĐỌC TỶ LỆ PIXEL ĐEN (FILL RATIO) TỪNG Ô TRÒN & PHÂN LOẠI THÔNG MINH
 // ============================================================================
 
-function measureBubbleFill(bin, w, h, cx, cy, r) {
-  const rInner = Math.max(3, r * 0.78);
-  const rSq = rInner * rInner;
+function measureBubbleMetrics(bin, gray, w, h, cx, cy, r) {
+  const rInner = Math.max(3, r * 0.74);
+  const rInnerSq = rInner * rInner;
+  const rCore = Math.max(2.5, r * 0.64);
+  const rCoreSq = rCore * rCore;
   const x0 = Math.max(0, Math.floor(cx - rInner));
   const x1 = Math.min(w - 1, Math.ceil(cx + rInner));
   const y0 = Math.max(0, Math.floor(cy - rInner));
@@ -871,49 +888,100 @@ function measureBubbleFill(bin, w, h, cx, cy, r) {
 
   let dark = 0;
   let total = 0;
+  let coreSum = 0;
+  let coreCnt = 0;
   for (let y = y0; y <= y1; y++) {
     const dy = y - cy;
     const dySq = dy * dy;
     const row = y * w;
     for (let x = x0; x <= x1; x++) {
       const dx = x - cx;
-      if (dx * dx + dySq <= rSq) {
+      const dSq = dx * dx + dySq;
+      if (dSq <= rInnerSq) {
         if (bin[row + x]) dark++;
         total++;
+        if (dSq <= rCoreSq) {
+          coreSum += gray[row + x];
+          coreCnt++;
+        }
       }
     }
   }
-  return total > 0 ? dark / total : 0;
+  // Ước lượng độ sáng giấy nền xung quanh ô tròn (lấy phân vị 75% của 16 điểm vòng ngoài r*1.35 để tránh nét in)
+  const ringSamples = [];
+  const rPaper = r * 1.35;
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8;
+    const px = Math.round(cx + rPaper * Math.cos(a));
+    const py = Math.round(cy + rPaper * Math.sin(a));
+    if (px >= 0 && px < w && py >= 0 && py < h) {
+      ringSamples.push(gray[py * w + px]);
+    }
+  }
+  ringSamples.sort((a, b) => a - b);
+  const paperGray = ringSamples.length ? ringSamples[Math.floor((ringSamples.length - 1) * 0.75)] : 220;
+  return {
+    fillRatio: total > 0 ? dark / total : 0,
+    coreGray: coreCnt > 0 ? coreSum / coreCnt : 255,
+    paperGray
+  };
 }
 
 function classifyBubbleGroup(groupBubbles) {
   if (!groupBubbles || groupBubbles.length === 0) {
     return { status: 'blank', selected: null, topFill: 0, secondFill: 0 };
   }
-  const sorted = [...groupBubbles].sort((a, b) => b.fillRatio - a.fillRatio);
-  const top = sorted[0];
-  const second = sorted[1] || { fillRatio: 0 };
-  const tail = sorted.slice(2);
-  const baseline = tail.length > 0
-    ? tail.reduce((s, b) => s + b.fillRatio, 0) / tail.length
-    : Math.min(second.fillRatio, 0.12);
-  const effectiveBlankMax = Math.max(0.22, Math.min(OMR_THRESHOLDS.BLANK_MAX, baseline + 0.11));
-  const topContrast = top.fillRatio - baseline;
 
-  if (top.fillRatio < Math.max(0.3, effectiveBlankMax) || topContrast < 0.11) {
+  // Tính độ tối tương đối lõi xám (grayDrop) so với nền giấy của nhóm — cực nhạy với bút chì mờ & vùng bị bóng tối
+  const grays = groupBubbles.map((b) => b.coreGray ?? 255).sort((a, b) => a - b);
+  const groupPaperGray = grays.length >= 3
+    ? grays[Math.floor((grays.length - 1) * 0.7)]
+    : Math.max(...groupBubbles.map((b) => Math.max(b.coreGray ?? 0, b.paperGray ?? 0)));
+
+  const scored = groupBubbles.map((b) => {
+    const refGray = grays.length >= 3 ? groupPaperGray : Math.max(groupPaperGray, b.paperGray ?? 0);
+    const grayDrop = b.coreGray != null ? Math.max(0, (refGray - b.coreGray) / Math.max(60, refGray)) : 0;
+    // Kết hợp tỷ lệ điểm nhị phân (fillRatio) và độ tối lõi xám (grayDrop)
+    // Ô trống (kể cả viền in dày) luôn có grayDrop <= 0.03 nên không bị kéo tăng giả
+    const markScore = 0.62 * b.fillRatio + 0.38 * Math.min(1, grayDrop * 2.8);
+    return { bubble: b, fillRatio: b.fillRatio, grayDrop, markScore };
+  });
+
+  scored.sort((a, b) => b.markScore - a.markScore);
+  const top = scored[0];
+  const second = scored[1] || { fillRatio: 0, grayDrop: 0, markScore: 0 };
+  const tail = scored.slice(2);
+  const baseline = tail.length > 0
+    ? tail.reduce((s, item) => s + item.markScore, 0) / tail.length
+    : Math.min(second.markScore, 0.10);
+
+  const effectiveBlankMax = Math.max(0.18, Math.min(OMR_THRESHOLDS.BLANK_MAX, baseline + 0.10));
+  const topContrast = top.markScore - baseline;
+  const isFaintClearMark =
+    (top.fillRatio >= 0.14 && top.grayDrop >= 0.095 && (top.grayDrop - second.grayDrop) >= 0.055 && top.markScore >= 0.21) ||
+    (top.fillRatio >= 0.24 && top.grayDrop >= 0.045 && topContrast >= 0.115 && (top.markScore - second.markScore) >= 0.09);
+
+  if (!isFaintClearMark && (top.markScore < Math.max(0.25, effectiveBlankMax) || topContrast < 0.10)) {
     return { status: 'blank', selected: null, topFill: top.fillRatio, secondFill: second.fillRatio };
   }
   if (
-    second.fillRatio >= effectiveBlankMax &&
-    (second.fillRatio - baseline) >= 0.10 &&
-    top.fillRatio - second.fillRatio < OMR_THRESHOLDS.DOUBLE_DIFF_MAX
+    second.markScore >= Math.max(0.22, effectiveBlankMax) &&
+    (second.markScore - baseline) >= 0.10 &&
+    second.grayDrop >= 0.06 &&
+    top.markScore - second.markScore < OMR_THRESHOLDS.DOUBLE_DIFF_MAX
   ) {
-    if (top.fillRatio < 0.36) {
+    if (top.markScore < 0.30) {
       return { status: 'blank', selected: null, topFill: top.fillRatio, secondFill: second.fillRatio };
     }
-    return { status: 'double', selected: null, topFill: top.fillRatio, secondFill: second.fillRatio, candidates: [top, second] };
+    return {
+      status: 'double',
+      selected: null,
+      topFill: top.fillRatio,
+      secondFill: second.fillRatio,
+      candidates: [top.bubble, second.bubble]
+    };
   }
-  return { status: 'marked', selected: top, topFill: top.fillRatio, secondFill: second.fillRatio };
+  return { status: 'marked', selected: top.bubble, topFill: top.fillRatio, secondFill: second.fillRatio };
 }
 
 function readDigitsSection(bubbles, colsCount) {
@@ -969,8 +1037,8 @@ function readBubblesFromWarpedCanvas(warpedCanvas, template, calibrationOverride
     const cx = b.x * w;
     const cy = b.y * h;
     const r = b.r * w;
-    const fillRatio = measureBubbleFill(bin, w, h, cx, cy, r);
-    return { ...b, cx, cy, rPx: r, fillRatio };
+    const { fillRatio, coreGray, paperGray } = measureBubbleMetrics(bin, gray, w, h, cx, cy, r);
+    return { ...b, cx, cy, rPx: r, fillRatio, coreGray, paperGray };
   });
 
   const bySec = {};
@@ -1416,20 +1484,94 @@ export function drawGradedOverlay(canvas, warpedImg, template, omrResult, gradeR
     }
   }
 
-  // Phần III
+  // Phần III (kèm vòng vàng đáp án đúng và nhãn đáp án khi học sinh làm sai/bỏ trống)
+  const colsPerP3 = template.sections?.part3?.colsPerQuestion || 4;
+  const parsePart3KeyCols = (rawKey) => {
+    const firstCandidate = String(rawKey || '').split(/[;|]/).map((s) => s.trim()).find(Boolean) || '';
+    if (!firstCandidate) return { display: '', cols: [] };
+    let norm = firstCandidate.replace(/\s+/g, '').replace(/[−–—]/g, '-').replace(/\./g, ',');
+    if (norm.startsWith(',')) norm = `0${norm}`;
+    return { display: norm, cols: norm.slice(0, colsPerP3).split('') };
+  };
+
   const p3Details = new Map((gradeResult?.part3?.details || []).map((d) => [d.question, d]));
+  const p3KeyMap = new Map();
+  for (const [q, det] of p3Details.entries()) {
+    p3KeyMap.set(q, parsePart3KeyCols(det.key));
+  }
+
+  const p3Bounds = new Map();
   for (const b of coordData.bySection.part3 || []) {
     const det = p3Details.get(b.question);
+    if (!p3Bounds.has(b.question)) {
+      p3Bounds.set(b.question, { minX: b.x, maxX: b.x, minY: b.y });
+    } else {
+      const box = p3Bounds.get(b.question);
+      if (b.x < box.minX) box.minX = b.x;
+      if (b.x > box.maxX) box.maxX = b.x;
+      if (b.y < box.minY) box.minY = b.y;
+    }
+
     const isDoubleP3 = Boolean(omrResult.doubleFlags?.part3?.[b.question] || omrResult.questionStatuses?.part3?.[b.question] === 'double');
     const colArr = omrResult.part3Cols?.[b.question];
     const stuStr = String(omrResult.answers?.part3?.[b.question] || '');
     const charAtCol = Array.isArray(colArr) ? colArr[b.subItem] : stuStr[b.subItem];
     const isColDouble = charAtCol === '?' || (isDoubleP3 && doubleIdSet.has(b.id));
+    const keyInfo = p3KeyMap.get(b.question);
+    const keyCharAtCol = keyInfo?.cols?.[b.subItem] || '';
+
     if (isColDouble && (doubleIdSet.size === 0 || doubleIdSet.has(b.id))) {
       drawCircle(b, '#f59e0b', 3.2, 'rgba(245, 158, 11, 0.22)');
-    } else if (det && charAtCol && charAtCol !== '?' && charAtCol === b.value) {
-      drawCircle(b, det.isCorrect ? '#10b981' : '#ef4444', 3.2, det.isCorrect ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)');
+    } else if (det) {
+      const isStuMarked = Boolean(charAtCol && charAtCol !== '?' && charAtCol === b.value);
+      const isKeyTarget = Boolean(!det.isCorrect && keyCharAtCol && keyCharAtCol === b.value);
+      if (isStuMarked) {
+        drawCircle(b, det.isCorrect ? '#10b981' : '#ef4444', 3.2, det.isCorrect ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)');
+        // Nếu thí sinh tô đúng ký tự ở cột này nhưng sai ở cột khác, vẽ thêm viền vàng nét đứt bên ngoài
+        if (isKeyTarget) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(b.x * WARPED_WIDTH, b.y * WARPED_HEIGHT, b.r * WARPED_WIDTH * 1.42, 0, Math.PI * 2);
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = '#eab308';
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else if (isKeyTarget) {
+        drawCircle(b, '#eab308', 3.2, 'rgba(234, 179, 8, 0.20)');
+      }
     }
+  }
+
+  // Vẽ nhãn nhỏ đáp án đúng phía trên mỗi câu Phần III làm sai/bỏ trống để giáo viên dò nhanh
+  for (const [q, det] of p3Details.entries()) {
+    if (det.isCorrect) continue;
+    const keyInfo = p3KeyMap.get(q);
+    const box = p3Bounds.get(q);
+    if (!keyInfo?.display || !box) continue;
+    const label = `ĐA: ${keyInfo.display}`;
+    const centerX = ((box.minX + box.maxX) / 2) * WARPED_WIDTH;
+    const badgeY = Math.max(16, box.minY * WARPED_HEIGHT - 26);
+    ctx.save();
+    ctx.font = 'bold 13px sans-serif';
+    const tw = Math.ceil(ctx.measureText(label).width);
+    const bw = tw + 12;
+    const bh = 19;
+    const bx = Math.max(4, Math.min(WARPED_WIDTH - bw - 4, centerX - bw / 2));
+    const by = badgeY - bh / 2;
+    ctx.fillStyle = 'rgba(254, 249, 195, 0.96)';
+    ctx.strokeStyle = '#ca8a04';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(bx, by, bw, bh, 5) : ctx.rect(bx, by, bw, bh);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#854d0e';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, bx + bw / 2, by + bh / 2 + 0.5);
+    ctx.restore();
   }
 }
 

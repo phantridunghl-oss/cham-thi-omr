@@ -29,7 +29,7 @@
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-1.5">
           <h1 class="font-bold text-slate-900 leading-tight text-base">Chấm Thi OMR</h1>
-          <button type="button" data-app-version-badge title="Bấm để xóa bộ nhớ đệm cũ và tải lại bản mới nhất" class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition shrink-0">v2.14.2</button>
+          <button type="button" data-app-version-badge title="Bấm để xóa bộ nhớ đệm cũ và tải lại bản mới nhất" class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition shrink-0">v2.15.1</button>
         </div>
         <p class="text-xs text-slate-500 leading-snug mt-0.5">Chấm trắc nghiệm ngoại tuyến</p>
       </div>
@@ -75,7 +75,7 @@
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5 min-w-0">
             <h2 id="header-title" class="text-sm sm:text-base lg:text-lg font-bold text-slate-900 truncate">Kỳ thi &amp; Đáp án</h2>
-            <button id="btn-app-version" type="button" data-app-version-badge title="Bấm để xóa bộ nhớ đệm cũ và tải lại bản mới nhất" class="shrink-0 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition">v2.14.2</button>
+            <button id="btn-app-version" type="button" data-app-version-badge title="Bấm để xóa bộ nhớ đệm cũ và tải lại bản mới nhất" class="shrink-0 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition">v2.15.1</button>
           </div>
           <p id="header-active-exam" class="text-xs text-slate-500 truncate">Kỳ thi mới</p>
         </div>
@@ -269,6 +269,9 @@
                 </button>
                 <button id="btn-toggle-excel-paste" type="button" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-semibold">Dán từ Excel</button>
                 <label class="btn-wrap cursor-pointer min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold inline-flex items-center">Tải file đáp án (Excel, Word)<input id="input-excel-key" type="file" accept=".docx,.doc,.xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" class="hidden"></label>
+                <button id="btn-export-key-template-xlsx" type="button" title="Tải file Excel (.xlsx) mẫu sẵn 4 mã đề theo đúng số câu của kỳ thi này" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-xs font-semibold">Tải mẫu Excel (.xlsx)</button>
+                <button id="btn-export-key-template-docx" type="button" title="Tải file Word (.docx) mẫu sẵn 4 mã đề theo đúng số câu của kỳ thi này" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 text-xs font-semibold">Tải mẫu Word (.docx)</button>
+                <button id="btn-export-key-template-csv" type="button" title="Tải file CSV mẫu (hoạt động ngoại tuyến 100%)" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-semibold">Mẫu CSV</button>
                 <button id="btn-export-practice-key" type="button" title="Xuất tệp đáp án riêng (không kèm danh sách lớp và bảng điểm) để học sinh tự chấm tại nhà" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 text-xs font-bold">Xuất đáp án luyện tập</button>
                 <label class="btn-wrap cursor-pointer min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-violet-50 text-violet-800 border border-violet-200 hover:bg-violet-100 text-xs font-semibold inline-flex items-center">Nạp tệp .key.json<input id="input-import-practice-key" type="file" accept=".json" class="hidden"></label>
                 <button id="btn-delete-code" type="button" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 text-xs font-medium">Xóa mã này</button>
@@ -304,6 +307,13 @@
                 <p class="text-xs text-slate-500 mt-0.5 leading-relaxed">Tự động đối chiếu Họ tên và Lớp khi chấm phiếu trả lời theo Số báo danh.</p>
               </div>
               <button id="btn-clear-roster" type="button" class="text-xs font-medium text-rose-600 hover:bg-rose-50 px-3 py-2 rounded-lg shrink-0">Xóa danh sách</button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="btn-wrap cursor-pointer min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold inline-flex items-center">Tải file danh sách (Excel, Word)<input id="input-roster-file" type="file" accept=".docx,.doc,.xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" class="hidden"></label>
+              <button id="btn-export-roster-template-xlsx" type="button" title="Tải file Excel (.xlsx) mẫu danh sách thí sinh" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-xs font-semibold">Tải mẫu Excel (.xlsx)</button>
+              <button id="btn-export-roster-template-docx" type="button" title="Tải file Word (.docx) mẫu danh sách thí sinh" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 text-xs font-semibold">Tải mẫu Word (.docx)</button>
+              <button id="btn-export-roster-template-csv" type="button" title="Tải file CSV mẫu danh sách thí sinh (ngoại tuyến 100%)" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-semibold">Mẫu CSV</button>
             </div>
 
             <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
@@ -1002,7 +1012,7 @@
           <div class="w-7 h-7 rounded-full bg-brand-700 text-white font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">1</div>
           <div class="min-w-0">
             <p class="font-bold text-slate-900">Bước 1 — Tạo kỳ thi &amp; Nhập đáp án</p>
-            <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">Chọn mẫu phiếu phù hợp (THPT 2025, 50 câu, 20 câu...), thiết lập số câu cần chấm và nhập đáp án (chọn tay, dán từ Excel hoặc quét phiếu đáp án mẫu).</p>
+            <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">Chọn mẫu phiếu phù hợp (THPT 2025, Bộ GD 3 phần, QM 2025 - A4, 50 câu, 20 câu...), thiết lập số câu cần chấm và nhập đáp án (chọn tay, tải file Excel/Word/CSV, dán từ Excel hoặc quét phiếu đáp án mẫu).</p>
           </div>
         </div>
 
@@ -1042,9 +1052,9 @@
                 <li><strong>Tạo kỳ thi mới:</strong> Bấm <em>Tạo kỳ thi mới</em>, nhập tên kỳ thi, môn học và chọn đúng mẫu phiếu đã in phát cho học sinh, sau đó bấm <em>Lưu kỳ thi</em>.</li>
                 <li><strong>Cấu hình &amp; Thang điểm:</strong> Điều chỉnh số câu chấm thực tế và điểm cho từng phần (Phần I: ABCD; Phần II: Đúng/Sai lũy tiến 1–4 ý; Phần III: Trả lời ngắn hỗ trợ dấu <code>-</code> và <code>,</code>). Bấm <em>Lưu cấu hình kỳ thi</em> để áp dụng.</li>
                 <li><strong>Chế độ 1 mã đề:</strong> Khi bật, ứng dụng dùng bộ đáp án duy nhất để chấm điểm ngay cả khi học sinh bỏ trống hoặc tô sai mã đề.</li>
-                <li><strong>4 cách nhập đáp án:</strong> Chọn trực tiếp từng ô; <em>Quét phiếu đáp án mẫu</em> đã tô sẵn; <em>Dán nhanh / Quét bảng đáp án (OCR)</em> hỗ trợ bảng McMIX, SmartTest, Word, Excel hoặc chụp ảnh bảng đáp án (OCR ảnh cần mạng); hoặc <em>Dán từ Excel</em> cho 1 hay nhiều mã đề.</li>
+                <li><strong>5 cách nhập đáp án:</strong> Chọn trực tiếp từng ô; <em>Tải file đáp án (Excel .xlsx, Word .docx, CSV)</em> — hỗ trợ bấm <em>Tải mẫu Excel / Word / CSV</em> tạo sẵn 4 mã đề theo đúng số câu của kỳ thi để giáo viên điền rồi đưa lên; <em>Quét phiếu đáp án mẫu</em> (dùng cho tờ phiếu trắc nghiệm có 4 góc định vị đã tô sẵn đáp án, không đọc ảnh bảng chữ in); <em>Dán nhanh / Quét bảng đáp án</em>; hoặc <em>Dán từ Excel</em> cho 1 hay nhiều mã đề.</li>
                 <li><strong>Xuất/Nạp đáp án luyện tập (.key.json):</strong> Xuất riêng đáp án (không kèm danh sách lớp hay bảng điểm) để học sinh nạp vào tự chấm tại nhà.</li>
-                <li><strong>Danh sách lớp:</strong> Dán từ Excel theo định dạng <code>SBD [Tab] Họ và tên [Tab] Lớp</code> để ứng dụng tự động ghép tên và lớp khi quét phiếu.</li>
+                <li><strong>Danh sách lớp:</strong> Bấm <em>Tải file danh sách (Excel, Word, CSV)</em> hoặc tải sẵn <em>Mẫu Excel / Word / CSV</em> gồm 3 cột <code>SBD | Họ và tên | Lớp</code> (hỗ trợ cả file có cột STT hoặc tách Họ đệm / Tên), hoặc dán trực tiếp từ Excel để tự động ghép tên và lớp khi quét phiếu.</li>
               </ul>
             </div>
           </details>
@@ -1062,7 +1072,7 @@
                 <li><strong>Tải ảnh / Kéo thả / Ctrl+V:</strong> Chọn nhiều ảnh phiếu cùng lúc, kéo thả cả thư mục ảnh, dán nhanh bằng <code>Ctrl + V</code> trên máy tính, hoặc bấm <em>Chụp ảnh (Điện thoại)</em> để chụp từng tờ.</li>
                 <li><strong>Quét bằng Camera:</strong> Bấm <em>Bật camera</em> và căn đủ 4 ô vuông đen ở 4 góc vào khung. Bật <em>Tự chụp khi giữ yên (0,5 giây)</em> để tự động chấm liên tục, kèm tùy chọn <em>Âm báo &amp; Đọc điểm</em> và đèn flash (nếu thiết bị hỗ trợ).</li>
                 <li><strong>Chấm xong &amp; Trùng SBD:</strong> Chọn <em>Tiếp tục quét phiếu kế tiếp</em> để chấm nhanh cả lớp hoặc <em>Mở xem kết quả ngay</em>. Nếu gặp SBD trùng, chọn giữ bản mới, bản cũ hoặc cả hai.</li>
-                <li><strong>Kiểm tra &amp; Sửa thủ công:</strong> Các bài có cảnh báo (sai mã đề, trùng SBD, tô đúp/mờ, thiếu góc) sẽ nằm ở mục <em>Bài cần kiểm tra lại</em>. Mở ảnh kết quả và bấm trực tiếp vào từng ô trên phiếu để sửa đáp án, hoặc nhập lại SBD/Mã đề.</li>
+                <li><strong>Kiểm tra &amp; Sửa thủ công:</strong> Các bài có cảnh báo (nhầm mẫu phiếu, sai mã đề, trùng SBD, tô đúp/mờ, thiếu góc) sẽ nằm ở mục <em>Bài cần kiểm tra lại</em>. Dòng Phần II hiển thị rõ cả số ý đúng lẫn số câu trọn ý (VD: <code>14/16 ý • 2/4 câu trọn</code>). Mở ảnh kết quả và bấm trực tiếp vào từng ô trên phiếu để sửa đáp án, hoặc nhập lại SBD/Mã đề.</li>
                 <li><strong>Căn 4 góc thủ công:</strong> Với ảnh tải lên bị gấp hoặc mất góc, kéo 4 nút tròn vào đúng 4 ô vuông đen rồi bấm <em>Căn phẳng &amp; Chấm ngay</em>.</li>
                 <li><strong>Lưới căn chỉnh tọa độ:</strong> Nếu ô nhận diện bị lệch so với bản in, bấm <em>Bật lưới căn chỉnh</em>, chọn vùng cần chỉnh, kéo thanh trượt <em>Dịch ngang/dọc</em> và <em>Co giãn ngang/dọc</em>, bấm <em>Chấm lại ảnh này</em> để kiểm tra rồi bấm <em>Lưu tọa độ</em>.</li>
               </ul>
@@ -1083,7 +1093,7 @@
                 <li><strong>Nhận diện tự động &amp; Căn phẳng:</strong> Bấm <em>Nhận diện tự động</em> để dò toàn bộ ô tô và tự phân loại vùng. Nếu mẫu bị nghiêng hoặc không bắt đủ góc, chọn <em>Kéo 4 góc căn phẳng</em> rồi áp dụng.</li>
                 <li><strong>Chỉnh sửa vùng &amp; ô tô:</strong> Dùng chế độ <em>Kéo vùng</em> để di chuyển/co giãn khung, <em>+ Thêm ô</em> hoặc <em>Xóa ô</em> trực tiếp trên ảnh. Bấm vào một khung vùng để chỉnh số hàng, số cột, câu bắt đầu và đổi loại vùng (các vùng tô vàng là vùng cần rà soát lại).</li>
                 <li><strong>Bổ sung 4 ô định vị góc:</strong> Khi mẫu tải lên thiếu 4 ô vuông đen ở 4 góc, hãy bấm <em>Tải PDF/PNG có 4 ô định vị</em> để in phát cho học sinh giúp camera chấm nhanh và chính xác hơn.</li>
-                <li><strong>Thư viện mẫu đã lưu:</strong> Xem trước mẫu chuẩn hoặc mẫu tự thiết kế, xuất ra định dạng <em>PDF A4</em>, <em>Word (.docx)</em>, <em>PNG</em> hoặc <em>JSON</em>.</li>
+                <li><strong>Thư viện mẫu đã lưu (16 mẫu chuẩn + mẫu tự tạo):</strong> Gồm đầy đủ mẫu THPT 2025, Bộ GD&amp;ĐT 3 phần, <strong>QM 2025 - A4 (12–4–6 / 12–2–4)</strong>, THCS 2025 và các mẫu 10–120 câu ABCD. Có mục <em>Thông tin in trên phiếu</em> (tên trường, kỳ thi, môn, ngày) trước khi xuất <em>PDF A4</em>, <em>Word (.docx)</em>, <em>PNG</em> hoặc <em>JSON</em>.</li>
               </ul>
             </div>
           </details>
@@ -1118,7 +1128,7 @@
               <ul>
                 <li><strong>Mẹo chụp chuẩn:</strong> Đặt phiếu trên mặt phẳng tối màu, đủ sáng đều (tránh bóng tay/điện thoại che mất ô tô), giữ điện thoại song song với mặt giấy và thấy trọn vẹn 4 ô vuông đen ở 4 góc.</li>
                 <li><strong>Không mở được Camera trực tiếp:</strong> Cần mở ứng dụng qua đường dẫn bảo mật (<code>https://</code>) và cấp quyền camera trong cài đặt trình duyệt. Bạn vẫn có thể chuyển sang tab <em>Tải ảnh</em> → <em>Chụp ảnh (Điện thoại)</em>.</li>
-                <li><strong>Khi có bản cập nhật mới:</strong> Bấm vào nhãn phiên bản (VD: <code>v2.14.2</code>) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và tải lại phiên bản mới nhất. Dữ liệu đã chấm không bị mất.</li>
+                <li><strong>Khi có bản cập nhật mới:</strong> Bấm vào nhãn phiên bản (VD: <code>v2.15.1</code>) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và tải lại phiên bản mới nhất. Dữ liệu đã chấm không bị mất.</li>
               </ul>
             </div>
           </details>

@@ -61,11 +61,11 @@ import {
   exportStampedFiducialPNG,
   loadPdfForTemplateImport
 } from './template-io.js';
-import { readAnswerKeyFile } from './excel-key.js';
+import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.14.2';
-export const APP_VERSION_LABEL = 'v2.14.2';
+export const APP_VERSION = 'v2.15.1';
+export const APP_VERSION_LABEL = 'v2.15.1';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -1335,6 +1335,29 @@ function renderRosterTable(exam) {
   tbody.innerHTML = filtered
     .map((st) => `<tr class="hover:bg-slate-50/70"><td class="py-2.5 px-3 font-mono font-semibold text-slate-800">${escapeHtml(st.sbd)}</td><td class="py-2.5 px-3 text-slate-800">${escapeHtml(st.name)}</td><td class="py-2.5 px-3 text-slate-500">${escapeHtml(st.className || '')}</td><td class="py-2.5 px-3 text-right"><button type="button" data-del-sbd="${escapeHtml(st.sbd)}" class="text-xs text-rose-600 hover:underline">Xóa</button></td></tr>`)
     .join('');
+}
+
+
+async function handleRosterFile(file) {
+  const exam = getActiveExam();
+  if (!exam) return;
+  try {
+    const imported = await readRosterFile(file);
+    if (!imported.length) {
+      return showToast('Không tìm thấy học sinh nào. Hãy giữ 3 cột: SBD | Họ và tên | Lớp.');
+    }
+    const mapBySbd = new Map((exam.roster || []).map((st) => [st.sbd, st]));
+    for (const st of imported) mapBySbd.set(st.sbd, st);
+    exam.roster = Array.from(mapBySbd.values()).sort((a, b) => a.sbd.localeCompare(b.sbd));
+    refreshAllDuplicateWarnings(exam);
+    saveState();
+    renderRosterTable(exam);
+    renderScoresDashboard();
+    showToast(`Đã nhập/cập nhật ${imported.length} thí sinh từ tệp ${file.name}.`);
+  } catch (err) {
+    console.error(err);
+    showToast(err.message || 'Không đọc được tệp danh sách. Hãy lưu thành .xlsx hoặc .csv rồi thử lại.');
+  }
 }
 
 function handleImportRoster() {
@@ -3288,6 +3311,37 @@ function bindEvents() {
   });
 
   document.getElementById('btn-import-roster')?.addEventListener('click', handleImportRoster);
+  document.getElementById('input-roster-file')?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) handleRosterFile(file);
+  });
+  document.getElementById('btn-export-roster-template-xlsx')?.addEventListener('click', async () => {
+    const exam = getActiveExam();
+    if (!exam) return;
+    try {
+      const name = await exportRosterTemplateXlsx(exam);
+      showToast(`Đã tải file mẫu Excel danh sách: ${name}`);
+    } catch (err) {
+      showToast(err.message || 'Không tạo được file Excel mẫu.');
+    }
+  });
+  document.getElementById('btn-export-roster-template-docx')?.addEventListener('click', async () => {
+    const exam = getActiveExam();
+    if (!exam) return;
+    try {
+      const name = await exportRosterTemplateDocx(exam);
+      showToast(`Đã tải file mẫu Word danh sách: ${name}`);
+    } catch (err) {
+      showToast(err.message || 'Không tạo được file Word mẫu.');
+    }
+  });
+  document.getElementById('btn-export-roster-template-csv')?.addEventListener('click', () => {
+    const exam = getActiveExam();
+    if (!exam) return;
+    const name = exportRosterTemplateCsv(exam);
+    showToast(`Đã tải file mẫu CSV danh sách: ${name}`);
+  });
   document.getElementById('roster-search')?.addEventListener('input', () => renderRosterTable(getActiveExam()));
   document.getElementById('btn-clear-roster')?.addEventListener('click', () => {
     const exam = getActiveExam();
@@ -3889,6 +3943,32 @@ function bindEvents() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (file) handleExcelKeyFile(file);
+  });
+  document.getElementById('btn-export-key-template-xlsx')?.addEventListener('click', async () => {
+    const exam = getActiveExam();
+    if (!exam) return;
+    try {
+      const name = await exportAnswerKeyTemplateXlsx(exam);
+      showToast(`Đã tải file mẫu Excel: ${name}`);
+    } catch (err) {
+      showToast(err.message || 'Không tạo được file Excel mẫu.');
+    }
+  });
+  document.getElementById('btn-export-key-template-docx')?.addEventListener('click', async () => {
+    const exam = getActiveExam();
+    if (!exam) return;
+    try {
+      const name = await exportAnswerKeyTemplateDocx(exam);
+      showToast(`Đã tải file mẫu Word: ${name}`);
+    } catch (err) {
+      showToast(err.message || 'Không tạo được file Word mẫu.');
+    }
+  });
+  document.getElementById('btn-export-key-template-csv')?.addEventListener('click', () => {
+    const exam = getActiveExam();
+    if (!exam) return;
+    const name = exportAnswerKeyTemplateCsv(exam);
+    showToast(`Đã tải file mẫu CSV: ${name}`);
   });
   document.getElementById('input-import-practice-key')?.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
