@@ -10,7 +10,7 @@
  * - Phát hiện tệp .doc / .docx để hướng dẫn lưu sang PDF trước khi nhập
  */
 
-import { generateBubbleCoordinates } from './templates.js';
+import { generateBubbleCoordinates, BUILTIN_TEMPLATES } from './templates.js';
 
 const A4_W_MM = 210;
 const A4_H_MM = 297;
@@ -349,7 +349,10 @@ export function renderTemplatePrintableCanvas(template, { width = 1414, height =
     ctx.fillRect(Math.round(fx), Math.round(fy), fidW, fidH);
   });
 
-  const layout = generateBubbleCoordinates(template);
+  const layout = generateBubbleCoordinates(
+    template.id === 'bgd_3_phan' ? BUILTIN_TEMPLATES.thpt_2025_3_phan : template,
+    template.id === 'bgd_3_phan' ? {} : null
+  );
   if (template.sheet) {
     renderBgdSheet(ctx, layout, { padX, padY, innerW, innerH, header, ...template.sheet });
     return canvas;

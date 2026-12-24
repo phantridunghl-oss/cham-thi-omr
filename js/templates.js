@@ -30,18 +30,30 @@ const G = {"sbd":[[0.7632,0.0791],[0.8729,0.0787],[0.87,0.2695],[0.7623,0.2697]]
 const at = ([a, b, c, d], u, v) => [0, 1].map((i) => Number(((a[i] * (1 - u) + b[i] * u) * (1 - v) + (d[i] * (1 - u) + c[i] * u) * v).toFixed(4)));
 const rectGrid = (x0, x1, y0, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 
+// Bản nắn thẳng dùng để in: khung vuông góc, các khung cùng một phần ngang hàng nhau
+const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+const straighten = (list) => {
+  const y0 = mean(list.flatMap(([a, b]) => [a[1], b[1]]));
+  const y1 = mean(list.flatMap(([, , c, d]) => [c[1], d[1]]));
+  return list.map(([a, b, c, d]) => rectGrid((a[0] + d[0]) / 2, (b[0] + c[0]) / 2, y0, y1));
+};
+const [sbdGrid, codeGrid] = straighten([G.sbd, G.code]);
+const FLAT = { sbd: sbdGrid, code: codeGrid, p1: straighten(G.p1), p2: straighten(G.p2), p3: straighten(G.p3) };
+
 /**
  * Dựng một mẫu phiếu. Mọi mẫu dùng chung bố cục phần đầu (SBD, mã đề) của phiếu Bộ GD.
  * p1: số câu ABCD, cols x perBlock: số khung và số câu mỗi khung; p2, p3: số câu.
  */
-function buildSheet({ id, name, shortName, description, p1, cols, perBlock, p2 = 0, p3 = 0, sbdCols = 6, codeCols = 3, compact = false, paperSize = 'A4', layoutVersion = 2 }) {
+function buildSheet({ id, name, shortName, description, p1, cols, perBlock, p2 = 0, p3 = 0, sbdCols = 6, codeCols = 3, compact = false, paperSize = 'A4', layoutVersion = 2, photo = false }) {
+  // photo: giữ toạ độ đo từ phiếu in sẵn của trường để chấm; còn lại dùng bản nắn thẳng
+  const L = photo ? G : FLAT;
   const bubbles = [];
   const add = (section, question, subItem, value, grid, u, v) => {
     const [x, y] = at(grid, u, v);
     bubbles.push({ section, question, subItem, value, x, y, r: 0.0092 });
   };
   // Cột SBD / mã đề được canh sát bên phải như phiếu thật
-  for (const [sec, base, full, n] of [['sbd', G.sbd, 6, sbdCols], ['examCode', G.code, 3, codeCols]]) {
+  for (const [sec, base, full, n] of [['sbd', L.sbd, 6, sbdCols], ['examCode', L.code, 3, codeCols]]) {
     const grid = [at(base, (full - n) / (full - 1), 0), base[1], base[2], at(base, (full - n) / (full - 1), 1)];
     for (let c = 0; c < n; c++) for (let d = 0; d < 10; d++) add(sec, null, c, String(d), grid, c / (n - 1), d / 9);
   }
@@ -55,7 +67,7 @@ function buildSheet({ id, name, shortName, description, p1, cols, perBlock, p2 =
   for (let q = 0; q < p1; q++) {
     const block = Math.floor(q / perBlock);
     const x = start + block * slot;
-    const grid = real ? G.p1[block] : rectGrid(x, x + 3 * step, 0.375, 0.375 + pitch * (perBlock - 1));
+    const grid = real ? L.p1[block] : rectGrid(x, x + 3 * step, 0.375, 0.375 + pitch * (perBlock - 1));
     const rows = real ? 10 : perBlock;
     ['A', 'B', 'C', 'D'].forEach((val, o) => add('part1', q + 1, null, val, grid, o / 3, (q % perBlock) / Math.max(1, rows - 1)));
   }
@@ -69,10 +81,10 @@ function buildSheet({ id, name, shortName, description, p1, cols, perBlock, p2 =
     return used.map((grid) => grid.map(([x, y]) => [x + dx, y]));
   };
 
-  centered(G.p2, p2).forEach((grid, q) => {
+  centered(L.p2, p2).forEach((grid, q) => {
     ['a', 'b', 'c', 'd'].forEach((sub, row) => ['Đ', 'S'].forEach((val, o) => add('part2', q + 1, sub, val, grid, o, row / 3)));
   });
-  centered(G.p3, p3).forEach((grid, q) => {
+  centered(L.p3, p3).forEach((grid, q) => {
     ['-', ',', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].forEach((val, row) => {
       const used = val === '-' ? [0] : val === ',' ? [1, 2] : [0, 1, 2, 3];
       used.forEach((c) => add('part3', q + 1, c, val, grid, c / 3, row / 11));
@@ -128,7 +140,7 @@ const abcd = (n, cols, perBlock, extra = {}) => ({
   abcd(100, 4, 25),
   abcd(120, 4, 30),
   // Giữ layoutVersion 1: toạ độ mẫu Bộ GD không đổi so với bản trước
-  { id: 'bgd_3_phan', name: 'Mẫu phiếu Bộ GD&ĐT 3 phần (40 - 8 - 6)', shortName: 'Phiếu Bộ GD 3 phần', description: 'Mẫu phiếu in chuẩn Bộ GD&ĐT: SBD 6 cột, Mã đề 3 cột • P.I: 40 câu ABCD • P.II: 8 câu Đúng/Sai • P.III: 6 câu trả lời ngắn', ...three, layoutVersion: 1 }
+  { id: 'bgd_3_phan', name: 'Mẫu phiếu Bộ GD&ĐT 3 phần (40 - 8 - 6)', shortName: 'Phiếu Bộ GD 3 phần', description: 'Mẫu phiếu in chuẩn Bộ GD&ĐT: SBD 6 cột, Mã đề 3 cột • P.I: 40 câu ABCD • P.II: 8 câu Đúng/Sai • P.III: 6 câu trả lời ngắn', ...three, layoutVersion: 1, photo: true }
 ].forEach(buildSheet);
 
 export const TEMPLATES = { ...BUILTIN_TEMPLATES };
