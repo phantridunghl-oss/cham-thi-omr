@@ -7,7 +7,7 @@
  * 4. Tự kiểm tra xoay chiều (180° / 90°), đo fillRatio từng ô tròn, Debug Grid & xuất ảnh phiếu trả bài cá nhân
  */
 
-import { generateBubbleCoordinates } from './templates.js';
+import { generateBubbleCoordinates, getTemplate } from './templates.js';
 
 export const WARPED_WIDTH = 1000;
 export const WARPED_HEIGHT = 1414;
@@ -248,6 +248,22 @@ function matchCornersToTemplate(imageData, bubbles) {
     }
   }
   return found.map((f) => f.quad.map((c) => ({ x: c.x, y: c.y })));
+}
+
+/** Phiếu khớp mẫu có sẵn khác hơn hẳn mẫu đang chọn thì báo, tránh chấm sai cả xấp. */
+function findBetterTemplate(best, template) {
+  const builtIn = ['bgd_3_phan', 'thpt_2025_3_phan'];
+  if (!builtIn.includes(template.id)) return null;
+  const otherId = builtIn.find((id) => id !== template.id);
+  const { canvas } = best;
+  const data = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
+  const bin = adaptiveThresholdBinary(rgbaToGray(data.data, canvas.width, canvas.height), canvas.width, canvas.height, 20, 0.85, 14, 175);
+  const { bubbles } = generateBubbleCoordinates(getTemplate(otherId));
+  const score = Math.max(
+    snapBlocks(bin, canvas.width, canvas.height, bubbles, false).score,
+    snapBlocks(bin, canvas.width, canvas.height, bubbles, true).score
+  );
+  return score > best.score + 0.08 ? otherId : null;
 }
 
 function findCornerCandidates(imageData) {
@@ -861,7 +877,7 @@ function classifyBubbleGroup(groupBubbles) {
   const effectiveBlankMax = Math.max(0.22, Math.min(OMR_THRESHOLDS.BLANK_MAX, baseline + 0.11));
   const topContrast = top.fillRatio - baseline;
 
-  if (top.fillRatio < effectiveBlankMax || topContrast < 0.11) {
+  if (top.fillRatio < Math.max(0.3, effectiveBlankMax) || topContrast < 0.11) {
     return { status: 'blank', selected: null, topFill: top.fillRatio, secondFill: second.fillRatio };
   }
   if (
@@ -869,6 +885,9 @@ function classifyBubbleGroup(groupBubbles) {
     (second.fillRatio - baseline) >= 0.10 &&
     top.fillRatio - second.fillRatio < OMR_THRESHOLDS.DOUBLE_DIFF_MAX
   ) {
+    if (top.fillRatio < 0.36) {
+      return { status: 'blank', selected: null, topFill: top.fillRatio, secondFill: second.fillRatio };
+    }
     return { status: 'double', selected: null, topFill: top.fillRatio, secondFill: second.fillRatio, candidates: [top, second] };
   }
   return { status: 'marked', selected: top, topFill: top.fillRatio, secondFill: second.fillRatio };
@@ -902,12 +921,24 @@ function readDigitsSection(bubbles, colsCount) {
   return { value: digits.join(''), warnings };
 }
 
+/** Coi mực đỏ như giấy trắng để dấu chấm bài không bị tính là ô đã tô. */
+function eraseRedInk(rgba) {
+  for (let i = 0; i < rgba.length; i += 4) {
+    const r = rgba[i];
+    const g = r - rgba[i + 1];
+    if (r > 50 && g > Math.max(18, r * 0.18) && r - rgba[i + 2] > r * 0.1) {
+      rgba[i] = rgba[i + 1] = rgba[i + 2] = 235;
+    }
+  }
+  return rgba;
+}
+
 function readBubblesFromWarpedCanvas(warpedCanvas, template, calibrationOverride = null) {
   const w = warpedCanvas.width;
   const h = warpedCanvas.height;
   const ctx = warpedCanvas.getContext('2d', { willReadFrequently: true });
   const imgData = ctx.getImageData(0, 0, w, h);
-  const gray = rgbaToGray(imgData.data, w, h);
+  const gray = rgbaToGray(eraseRedInk(imgData.data), w, h);
   const bin = adaptiveThresholdBinary(gray, w, h, 22, 0.85, 13, 178);
 
   const coordData = generateBubbleCoordinates(template, calibrationOverride);
@@ -1132,6 +1163,8 @@ export async function processSheetImage(sourceElement, template, calibrationOver
     rotationApplied,
     rotatedDegrees: rotationApplied,
     fiducialsFound: !perspectiveFallback,
+    templateScore: best ? Math.round(best.score * 100) / 100 : 0,
+    betterTemplateId: best && !perspectiveFallback ? findBetterTemplate(best, template) : null,
     perspectiveFallback
   };
 }

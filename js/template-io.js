@@ -82,7 +82,56 @@ function safeName(name, fallback = 'mau-phieu-omr') {
  * Vẽ mẫu phiếu A4 độ phân giải cao lên Canvas (có đủ 4 ô vuông đen định vị ở 4 góc).
  * Tâm 4 ô vuông định vị khớp tuyệt đối với hệ tọa độ chuẩn hóa [0..1] của omr-engine.js.
  */
-export function renderTemplatePrintableCanvas(template, { width = 1414, height = 2000 } = {}) {
+const INFO_KEY = 'omr_sheet_info';
+const INFO_FIELDS = [['school', 'Tên trường'], ['exam', 'Tên kỳ thi'], ['subject', 'Môn thi'], ['date', 'Ngày thi']];
+
+function getSheetInfo() {
+  try { return JSON.parse(localStorage.getItem(INFO_KEY)) || {}; } catch { return {}; }
+}
+
+/** Các dòng phần đầu phiếu, dùng chung cho PDF, PNG và Word. */
+function headerLines() {
+  const i = getSheetInfo();
+  const dots = '.....................';
+  return [
+    (i.school || `Trường: ${dots}`),
+    'PHIẾU TRẢ LỜI TRẮC NGHIỆM',
+    `Kỳ thi: ${i.exam || dots}`,
+    `Môn: ${i.subject || '..........'}    Ngày thi: ${i.date || '....../....../........'}`,
+    `Họ và tên: ${dots}${dots}`,
+    'Lớp: ..........    Phòng thi: ..........    Ngày sinh: ....../....../........',
+    'Giám thị 1: ....................    Giám thị 2: ....................'
+  ];
+}
+
+export function attachSheetInfoForm(anchor) {
+  if (!anchor) return;
+  const box = document.createElement('details');
+  box.className = 'w-full rounded-xl border border-slate-200 bg-white p-3 text-xs';
+  const title = document.createElement('summary');
+  title.className = 'font-semibold text-slate-800 cursor-pointer';
+  title.textContent = 'Thông tin in trên phiếu';
+  box.appendChild(title);
+  const info = getSheetInfo();
+  for (const [key, label] of INFO_FIELDS) {
+    const wrap = document.createElement('label');
+    wrap.className = 'block mt-2 text-slate-600';
+    wrap.textContent = label;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 60;
+    input.value = info[key] || '';
+    input.className = 'mt-1 w-full min-h-[2.5rem] px-3 rounded-lg border border-slate-300';
+    input.addEventListener('input', () => {
+      try { localStorage.setItem(INFO_KEY, JSON.stringify({ ...getSheetInfo(), [key]: input.value.trim() })); } catch {}
+    });
+    wrap.appendChild(input);
+    box.appendChild(wrap);
+  }
+  anchor.before(box);
+}
+
+export function renderTemplatePrintableCanvas(template, { width = 1414, height = 2000, header = true } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -125,12 +174,13 @@ export function renderTemplatePrintableCanvas(template, { width = 1414, height =
   ctx.fillStyle = '#0f172a';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.font = `bold ${Math.round(width * 0.021)}px sans-serif`;
-  ctx.fillText('PHIẾU TRẢ LỜI TRẮC NGHIỆM', padX + 48, padY + 34, headerMaxW);
-  ctx.font = `${Math.round(width * 0.0125)}px sans-serif`;
-  ctx.fillStyle = '#475569';
-  ctx.fillText(`Mẫu phiếu: ${template.name || template.id} (${template.paperSize || 'A4'})`, padX + 48, padY + 60, headerMaxW);
-  ctx.fillText('Họ và tên: .........................................   Lớp: ............', padX + 48, padY + 88, headerMaxW);
+  if (header) {
+    headerLines().forEach((line, i) => {
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `${i < 2 ? 'bold ' : ''}${Math.round(width * (i === 1 ? 0.019 : 0.0125))}px sans-serif`;
+      ctx.fillText(line, padX + 48, padY + 34 + i * 34, headerMaxW);
+    });
+  }
 
   // Vẽ khung mờ và nhãn vùng
   for (const [secKey, box] of Object.entries(layout.sectionBoxes || {})) {
@@ -145,7 +195,8 @@ export function renderTemplatePrintableCanvas(template, { width = 1414, height =
     ctx.fillStyle = '#0f172a';
     ctx.font = `bold ${Math.round(width * 0.011)}px sans-serif`;
     const labelText = SECTION_LABELS_VI[secKey] || secKey.toUpperCase();
-    ctx.fillText(labelText, bx + 4, Math.max(padY + 14, by - 6), Math.max(80, bw - 4));
+    const lift = secKey === 'part2' || secKey === 'part3' ? 28 : secKey === 'sbd' || secKey === 'examCode' ? 38 : 6;
+    ctx.fillText(labelText, bx + 4, Math.max(padY + 14, by - lift), Math.max(80, bw - 4));
   }
 
   // Vẽ từng ô tròn chuẩn xác tuyệt đối theo hệ tọa độ chuẩn hóa
@@ -181,6 +232,34 @@ export function renderTemplatePrintableCanvas(template, { width = 1414, height =
         ctx.fillText(`${b.question}`, cx - r * 1.5, cy + 0.5);
         ctx.restore();
       }
+    }
+  }
+
+  // Ô viết số phía trên SBD và mã đề, nhãn "Câu n" cho phần II, III
+  const groups = new Map();
+  for (const b of layout.bubbles) {
+    const digits = b.section === 'sbd' || b.section === 'examCode';
+    if (!digits && b.section !== 'part2' && b.section !== 'part3') continue;
+    const key = digits ? `${b.section}_${Math.round(b.x * 1000)}` : `${b.section}_${b.question}`;
+    const g = groups.get(key) || { digits, b, x0: b.x, x1: b.x, y0: b.y };
+    g.x0 = Math.min(g.x0, b.x);
+    g.x1 = Math.max(g.x1, b.x);
+    g.y0 = Math.min(g.y0, b.y);
+    groups.set(key, g);
+  }
+  ctx.fillStyle = '#0f172a';
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.5;
+  ctx.textAlign = 'center';
+  ctx.font = `bold ${Math.round(width * 0.0095)}px sans-serif`;
+  for (const g of groups.values()) {
+    const cx = padX + ((g.x0 + g.x1) / 2) * innerW;
+    const top = padY + layout.sectionBoxes[g.b.section].y0 * innerH;
+    if (g.digits) {
+      const size = g.b.r * innerW * 2;
+      ctx.strokeRect(cx - size / 2, top - size - 6, size, size);
+    } else {
+      ctx.fillText(`Câu ${g.b.question}`, cx, top - 8);
     }
   }
 
@@ -295,35 +374,45 @@ export async function exportTemplateToDOCX(template) {
     throw new Error('Chức năng xuất Word (.docx) chưa tải xong. Vui lòng tải lại trang và thử lại.');
   }
 
-  const canvas = renderTemplatePrintableCanvas(template, { width: 1414, height: 2000 });
+  // Ô tròn và ô đen là ảnh nền cố định, phần đầu phiếu là chữ Word sửa được
+  const canvas = renderTemplatePrintableCanvas(template, { width: 1414, height: 2000, header: false });
   const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-  const arrayBuf = await pngBlob.arrayBuffer();
-  const imgBytes = new Uint8Array(arrayBuf);
+  const imgBytes = new Uint8Array(await pngBlob.arrayBuffer());
 
-  const { Document, Packer, Paragraph, ImageRun } = docxLib;
-  // A4 = 11906 x 16838 twips; 210mm x 297mm ở 96 DPI = 794 x 1122 px
-  const doc = new Document({
-    sections: [
-      {
-        properties: {
-          page: {
-            size: { width: 11906, height: 16838 },
-            margin: { top: 0, right: 0, bottom: 0, left: 0 }
-          }
-        },
-        children: [
-          new Paragraph({
-            spacing: { before: 0, after: 0 },
-            children: [
-              new ImageRun({
-                data: imgBytes,
-                transformation: { width: 793, height: 1122 }
-              })
-            ]
-          })
-        ]
-      }
+  const { Document, Packer, Paragraph, ImageRun, TextRun } = docxLib;
+  // Bề rộng chữ dừng trước ô SBD / mã đề
+  let limit = 0.93;
+  const layout = generateBubbleCoordinates(template);
+  const inner = 1 - 2 * (FID_MARGIN_MM + FID_SIZE_MM / 2) / A4_W_MM;
+  for (const box of Object.values(layout.sectionBoxes || {})) {
+    if (box.y0 < 0.14 && box.x0 > 0.25) limit = Math.min(limit, (1 - inner) / 2 + box.x0 * inner);
+  }
+  const twips = (mm) => Math.round(mm * 56.69);
+  const floating = {
+    horizontalPosition: { relative: 'page', offset: 0 },
+    verticalPosition: { relative: 'page', offset: 0 },
+    behindDocument: true,
+    allowOverlap: true
+  };
+
+  const paragraphs = headerLines().map((line, i) => new Paragraph({
+    spacing: { before: 0, after: 40 },
+    children: [
+      ...(i === 0 ? [new ImageRun({ type: 'png', data: imgBytes, transformation: { width: 793, height: 1122 }, floating })] : []),
+      new TextRun({ text: line, bold: i < 2, size: i === 1 ? 28 : 19, font: 'Times New Roman' })
     ]
+  }));
+
+  const doc = new Document({
+    sections: [{
+      properties: {
+        page: {
+          size: { width: 11906, height: 16838 },
+          margin: { top: twips(16), left: twips(25), right: twips(A4_W_MM * (1 - limit) + 3), bottom: twips(10) }
+        }
+      },
+      children: paragraphs
+    }]
   });
 
   const blob = await Packer.toBlob(doc);

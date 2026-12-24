@@ -54,6 +54,7 @@ import {
   isJsonFile,
   exportTemplateToPDF,
   exportTemplateToDOCX,
+  attachSheetInfoForm,
   exportTemplateToPNG,
   exportTemplateToJSON,
   exportStampedFiducialPDF,
@@ -62,8 +63,8 @@ import {
 } from './template-io.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.9.2';
-export const APP_VERSION_LABEL = 'v2.9.2';
+export const APP_VERSION = 'v2.11.0';
+export const APP_VERSION_LABEL = 'v2.11.0';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -1393,8 +1394,14 @@ function recomputeRecord(exam, record) {
     smartWarnings.push(`Phát hiện ${doubleCount} vị trí tô đúp hoặc tô mờ (viền màu cam) — hãy bấm trực tiếp vào ô trên ảnh để xác nhận.`);
   }
 
-  record.smartWarnings = smartWarnings;
-  record.needsReview = smartWarnings.length > 0;
+  if (record.betterTemplateId && record.betterTemplateId !== exam.templateId) {
+    smartWarnings.push(`Có thể chọn nhầm mẫu phiếu: bài này khớp "${getTemplate(record.betterTemplateId).shortName}" hơn. Đổi mẫu ở mục Kỳ thi rồi chấm lại.`);
+  }
+
+  // Cảnh báo đã được xác nhận thì ẩn; cảnh báo mới phát sinh sau đó vẫn hiện
+  const open = smartWarnings.filter((w) => !record.confirmedWarnings?.includes(w));
+  record.smartWarnings = open;
+  record.needsReview = open.length > 0;
   return record;
 }
 
@@ -1656,6 +1663,10 @@ async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', spea
   const resultId = `res_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   await persistSheetImage(resultId, omr.warpedDataUrl);
 
+  if (omr.betterTemplateId) {
+    showToast(`Có thể chọn nhầm mẫu phiếu. Bài này khớp "${getTemplate(omr.betterTemplateId).shortName}" hơn.`);
+  }
+
   const record = {
     id: resultId,
     sourceLabel,
@@ -1669,7 +1680,8 @@ async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', spea
     doubleFlags: omr.doubleFlags,
     doubleBubbleIds: omr.doubleBubbleIds || [],
     questionStatuses: omr.questionStatuses,
-    issues: omr.issues || []
+    issues: omr.issues || [],
+    betterTemplateId: omr.betterTemplateId || null
   };
 
   exam.results = exam.results || [];
@@ -2087,6 +2099,24 @@ async function openResultInViewer(resultId) {
   if (record.smartWarnings?.length) {
     warnEl.classList.remove('hidden');
     warnEl.innerHTML = record.smartWarnings.map((w) => `<div class="font-semibold">• ${escapeHtml(w)}</div>`).join('');
+    // Sai mã đề làm điểm không đúng nên không cho bỏ qua, phải sửa mã
+    const canConfirm = record.smartWarnings.filter((w) => !w.startsWith('Sai mã đề'));
+    if (canConfirm.length) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = '✓ Xác nhận bài không lỗi';
+      btn.className = 'w-full min-h-[2.75rem] rounded-lg bg-brand-700 text-white text-sm font-bold';
+      btn.addEventListener('click', async () => {
+        record.confirmedWarnings = [...(record.confirmedWarnings || []), ...canConfirm];
+        recomputeRecord(exam, record);
+        saveState();
+        refreshAfterResultsChange(exam);
+        document.getElementById('btn-last-result')?.classList.add('hidden');
+        await openResultInViewer(record.id);
+        showToast('Đã xác nhận bài, không còn cảnh báo.');
+      });
+      warnEl.appendChild(btn);
+    }
   } else {
     warnEl.classList.add('hidden');
   }
@@ -3026,7 +3056,12 @@ function bindEvents() {
   const createForm = document.getElementById('form-create-exam');
   document.getElementById('btn-open-create-exam')?.addEventListener('click', () => {
     createForm.classList.toggle('hidden');
-    if (!createForm.classList.contains('hidden')) document.getElementById('new-exam-name').focus();
+    if (!createForm.classList.contains('hidden')) {
+      document.getElementById('new-exam-name').focus();
+      const select = document.getElementById('new-exam-template');
+      const lastTemplate = getActiveExam()?.templateId;
+      if (select && lastTemplate) select.value = lastTemplate;
+    }
   });
   document.getElementById('btn-cancel-create-exam')?.addEventListener('click', () => createForm.classList.add('hidden'));
 
@@ -3704,6 +3739,8 @@ function bindEvents() {
   });
 
   // Xuất trực tiếp từ Thư viện mẫu đã lưu
+  attachSheetInfoForm(document.getElementById('preview-template-select')?.parentElement);
+  attachSheetInfoForm(document.getElementById('btn-builder-export-pdf')?.parentElement);
   document.getElementById('btn-preview-export-pdf')?.addEventListener('click', () => {
     const tpl = getTemplate(document.getElementById('preview-template-select')?.value);
     if (!tpl) return;
