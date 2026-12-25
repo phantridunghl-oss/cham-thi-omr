@@ -1,5 +1,5 @@
-const APP_VERSION = 'v2.19.0';
-const CACHE_NAME = 'omr-pure-v2.19.0';
+const APP_VERSION = 'v2.21.0';
+const CACHE_NAME = 'omr-pure-v2.21.0';
 
 const APP_SHELL_ASSETS = [
   './',

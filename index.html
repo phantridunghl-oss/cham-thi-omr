@@ -376,6 +376,16 @@
             <button id="btn-delete-grade-class" type="button" class="hidden min-h-[2.25rem] px-3 py-1.5 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-xs font-bold whitespace-nowrap">Xóa lớp</button>
           </div>
           <span id="grade-class-badge" class="w-full text-xs font-semibold text-slate-500">Chuyển lớp trước khi chấm xấp bài mới để không bị báo trùng SBD</span>
+          <div class="w-full flex flex-wrap items-center gap-2">
+            <label for="grade-code-select" class="text-xs font-bold text-slate-700 whitespace-nowrap">Mã đề đang chấm:</label>
+            <select id="grade-code-select" class="min-h-[2.25rem] min-w-[150px] flex-1 sm:flex-none px-3 py-1.5 rounded-xl border border-brand-300 bg-brand-50/40 text-sm font-bold text-brand-900"></select>
+          </div>
+          <div class="w-full flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-semibold text-slate-700">
+            <label class="inline-flex items-center gap-2 cursor-pointer"><input id="toggle-read-wrong" type="checkbox" class="w-4 h-4 accent-teal-700 shrink-0"><span>Đọc câu sai sau khi chấm</span></label>
+            <label class="inline-flex items-center gap-2 cursor-pointer"><input id="toggle-read-key" type="checkbox" class="w-4 h-4 accent-teal-700 shrink-0"><span>Đọc kèm đáp án đúng</span></label>
+            <button id="btn-read-wrong" type="button" class="min-h-[2.25rem] px-3 py-1.5 rounded-xl border border-brand-300 bg-white hover:bg-brand-50 text-brand-800 text-xs font-bold">🔊 Đọc câu sai bài đang mở</button>
+            <button id="btn-read-stop" type="button" class="min-h-[2.25rem] px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold">Dừng đọc</button>
+          </div>
         </div>
 
         <div class="grid grid-cols-2 bg-slate-200/70 p-1 rounded-xl gap-1">

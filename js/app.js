@@ -64,8 +64,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.19.0';
-export const APP_VERSION_LABEL = 'v2.19.0';
+export const APP_VERSION = 'v2.21.0';
+export const APP_VERSION_LABEL = 'v2.21.0';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -240,7 +240,28 @@ function getActiveScoreClassLabel() {
   return activeScoreClassFilter;
 }
 
+/** Mã đề giáo viên chọn trước khi chấm ('' = đọc từ phiếu). Phiếu không có ô mã đề mà kỳ thi chỉ có 1 mã thì dùng luôn mã đó. */
+function getGradingCode(exam) {
+  if (!exam) return '';
+  const codes = Object.keys(exam.answerKeys || {});
+  if (codes.includes(exam.gradingCode)) return exam.gradingCode;
+  return !getTemplate(exam.templateId).sections?.examCode && codes.length === 1 ? codes[0] : '';
+}
+
+function renderGradeCodeSelect(exam) {
+  const select = document.getElementById('grade-code-select');
+  if (!select || !exam) return;
+  const bubbled = Boolean(getTemplate(exam.templateId).sections?.examCode);
+  const codes = Object.keys(exam.answerKeys || {}).sort();
+  select.replaceChildren(
+    new Option(bubbled ? 'Tự đọc từ phiếu' : '— Chọn mã đề —', ''),
+    ...codes.map((code) => new Option(`Mã ${code}`, code))
+  );
+  select.value = getGradingCode(exam);
+}
+
 function renderGradeClassBar(exam) {
+  renderGradeCodeSelect(exam);
   const sel = document.getElementById('grade-class-select');
   const badge = document.getElementById('grade-class-badge');
   const datalist = document.getElementById('class-options-datalist');
@@ -476,6 +497,7 @@ function loadState() {
 }
 
 function saveState() {
+  renderGradeCodeSelect(getActiveExam());
   // Chấm lại điểm khi đáp án / danh sách lớp / cấu hình thay đổi, trước khi lưu
   try {
     const exam = getActiveExam();
@@ -566,22 +588,61 @@ function playBeep(isError = false) {
   } catch {}
 }
 
-function speakScoreVietnamese(record) {
-  const voiceEnabled = document.getElementById('toggle-voice-score')?.checked ?? true;
-  if (!voiceEnabled) return;
-  playBeep(record.needsReview);
-  if (!('speechSynthesis' in window)) return;
+/** Các câu đọc cho từng phần; câu bỏ trống cũng tính là sai, câu chưa nhập đáp án thì bỏ qua. */
+function wrongAnswerSentences(record, withKey) {
+  const out = [];
+  const p1 = (record.part1?.details || []).filter((d) => d.key && !d.isCorrect)
+    .map((d) => `câu ${d.question}${withKey ? `, đáp án ${d.key}` : ''}`);
+  if (p1.length) out.push(`Phần một sai ${p1.join('. ')}.`);
+  const p2 = (record.part2?.details || []).map((d) => {
+    const subs = Object.entries(d.subDetails).filter(([, v]) => v.key && !v.isCorrect)
+      .map(([k, v]) => `ý ${k}${withKey ? ` ${v.key === 'Đ' ? 'đúng' : 'sai'}` : ''}`);
+    return subs.length ? `câu ${d.question}, ${subs.join(', ')}` : '';
+  }).filter(Boolean);
+  if (p2.length) out.push(`Phần hai sai ${p2.join('. ')}.`);
+  const p3 = (record.part3?.details || []).filter((d) => d.key && !d.isCorrect)
+    .map((d) => `câu ${d.question}${withKey ? `, đáp án ${d.key.replace('-', 'âm ').replace(/[.,]/, ' phẩy ')}` : ''}`);
+  if (p3.length) out.push(`Phần ba sai ${p3.join('. ')}.`);
+  return out.length ? out : ['Không sai câu nào.'];
+}
+
+function sayVietnamese(texts) {
+  if (!('speechSynthesis' in window)) return showToast('Thiết bị này không hỗ trợ đọc giọng nói.');
   try {
     window.speechSynthesis.cancel();
-    const scoreStr = String(record.totalScore).replace('.', ' phẩy ');
-    const text = record.status === 'MISSING_EXAM_CODE'
-      ? `Cảnh báo, sai mã đề ${record.examCode || 'trống'}`
-      : `Số báo danh ${record.sbd.split('').join(' ')}, đạt ${scoreStr} điểm`;
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'vi-VN';
-    utter.rate = 1.05;
-    window.speechSynthesis.speak(utter);
+    // Tách từng phần để trình duyệt không cắt ngang câu đọc dài
+    for (const text of texts) {
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'vi-VN';
+      utter.rate = 1;
+      window.speechSynthesis.speak(utter);
+    }
   } catch {}
+}
+
+function readWrongAnswers(record) {
+  if (record.status === 'MISSING_EXAM_CODE') return sayVietnamese(['Chưa có mã đề, không đọc được câu sai.']);
+  const withKey = document.getElementById('toggle-read-key')?.checked;
+  sayVietnamese(wrongAnswerSentences(record, withKey));
+}
+
+function speakScoreVietnamese(record) {
+  const voiceEnabled = document.getElementById('toggle-voice-score')?.checked ?? true;
+  const readWrong = document.getElementById('toggle-read-wrong')?.checked;
+  if (!voiceEnabled && !readWrong) return;
+  if (voiceEnabled) playBeep(record.needsReview);
+  const texts = [];
+  if (voiceEnabled) {
+    const scoreStr = String(record.totalScore).replace('.', ' phẩy ');
+    const who = record.sbd ? `Số báo danh ${record.sbd.split('').join(' ')}, đạt` : 'Đạt';
+    texts.push(record.status === 'MISSING_EXAM_CODE'
+      ? `Cảnh báo, sai mã đề ${record.examCode || 'trống'}`
+      : `${who} ${scoreStr} điểm`);
+  }
+  if (readWrong && record.status !== 'MISSING_EXAM_CODE') {
+    texts.push(...wrongAnswerSentences(record, document.getElementById('toggle-read-key')?.checked));
+  }
+  if (texts.length) sayVietnamese(texts);
 }
 
 function updateNetworkBadge() {
@@ -1761,7 +1822,7 @@ async function applyManualCropAndGrade() {
       fiducialsFound: true,
       rotatedDegrees: omr.rotatedDegrees || 0,
       sbd: omr.sbd,
-      examCode: omr.examCode,
+      examCode: (existingRecordId && !tpl.sections?.examCode && exam.results?.find((r) => r.id === existingRecordId)?.examCode) || getGradingCode(exam) || omr.examCode,
       className: existingRecordId ? (exam.results?.find((r) => r.id === existingRecordId)?.className ?? (exam.activeClass || '')) : (exam.activeClass || ''),
       answers: omr.answers,
       part3Cols: omr.part3Cols,
@@ -1882,7 +1943,7 @@ async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', spea
     fiducialsFound: omr.fiducialsFound,
     rotatedDegrees: omr.rotatedDegrees,
     sbd: omr.sbd,
-    examCode: omr.examCode,
+    examCode: getGradingCode(exam) || omr.examCode,
     className: exam.activeClass || '',
     answers: omr.answers,
     part3Cols: omr.part3Cols,
@@ -1905,6 +1966,7 @@ async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', spea
   await openResultInViewer(record.id);
 
   if (speakResult) speakScoreVietnamese(record);
+  else if (promptManualOnMiss && document.getElementById('toggle-read-wrong')?.checked) readWrongAnswers(record);
   return record;
 }
 
@@ -3759,6 +3821,29 @@ function bindEvents() {
     await openResultInViewer(record.id);
     showToast(`Đã chấm lại theo tọa độ mới: ${record.totalScore}/${record.maxScore} điểm.`);
   });
+
+  document.getElementById('grade-code-select')?.addEventListener('change', (e) => {
+    const exam = getActiveExam();
+    if (!exam) return;
+    exam.gradingCode = e.target.value;
+    saveState();
+    showToast(exam.gradingCode ? `Các bài chấm tiếp theo dùng mã đề ${exam.gradingCode}` : 'Đã bỏ chọn mã đề');
+  });
+
+  for (const id of ['toggle-read-wrong', 'toggle-read-key']) {
+    const box = document.getElementById(id);
+    if (!box) continue;
+    try { box.checked = localStorage.getItem(`omr_${id}`) === '1'; } catch {}
+    box.addEventListener('change', () => {
+      try { localStorage.setItem(`omr_${id}`, box.checked ? '1' : '0'); } catch {}
+    });
+  }
+  document.getElementById('btn-read-wrong')?.addEventListener('click', () => {
+    const record = getActiveExam()?.results?.find((r) => r.id === activeResultId);
+    if (!record) return showToast('Hãy mở một bài đã chấm trước.');
+    readWrongAnswers(record);
+  });
+  document.getElementById('btn-read-stop')?.addEventListener('click', () => window.speechSynthesis?.cancel());
 
   // Thanh chọn / thêm lớp đang chấm ở Tab 2
   document.getElementById('grade-class-select')?.addEventListener('change', (e) => {
