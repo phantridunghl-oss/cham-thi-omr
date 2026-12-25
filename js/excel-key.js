@@ -582,3 +582,95 @@ export function exportRosterTemplateCsv(exam) {
   downloadBlob(blob, filename);
   return filename;
 }
+
+/** Xuất bảng điểm thẳng ra file Excel (.xlsx), tách riêng từng lớp thành từng trang tính. */
+export async function exportScoresXlsx(exam, exportRows, classLabel = '') {
+  if (!window.JSZip) {
+    throw new Error('Bộ tạo file Excel (.xlsx) chưa sẵn sàng. Hãy kết nối mạng rồi thử lại hoặc dùng nút Xuất CSV.');
+  }
+  const header = ['STT', 'SBD', 'Họ và tên', 'Lớp', 'Mã đề', 'Phần I', 'Phần II', 'Phần III', 'Tự luận', 'Tổng điểm', 'Trạng thái', 'Cảnh báo'];
+  const byClass = new Map();
+  for (const r of exportRows) {
+    const rawCls = String(r.className || '').trim();
+    const key = rawCls || 'BangDiem';
+    if (!byClass.has(key)) byClass.set(key, []);
+    byClass.get(key).push(r);
+  }
+  const sortedKeys = [...byClass.keys()].sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
+  const usedSheetNames = new Set();
+  const sheets = sortedKeys.map((key) => {
+    let base = key.replace(/[\\/?*[\]:]/g, '-').slice(0, 28) || 'BangDiem';
+    let name = base;
+    let n = 2;
+    while (usedSheetNames.has(name.toLowerCase())) {
+      name = `${base.slice(0, 25)}_${n++}`;
+    }
+    usedSheetNames.add(name.toLowerCase());
+    const rows = [header, ...byClass.get(key).map((r, idx) => [
+      idx + 1,
+      String(r.sbd || ''),
+      String(r.studentName || ''),
+      String(r.className || ''),
+      String(r.examCode || ''),
+      Number(r.part1?.score) || 0,
+      Number(r.part2?.score) || 0,
+      Number(r.part3?.score) || 0,
+      r.essayScore != null && Number.isFinite(Number(r.essayScore)) ? Number(r.essayScore) : '',
+      Number(r.totalScore) || 0,
+      r.needsReview ? 'Cần kiểm tra' : 'Hợp lệ',
+      (r.smartWarnings || []).join(' | ')
+    ])];
+    return { name, rows };
+  });
+
+  const strings = [];
+  const index = new Map();
+  const str = (value) => {
+    const k = String(value ?? '');
+    if (!index.has(k)) { index.set(k, strings.length); strings.push(k); }
+    return index.get(k);
+  };
+  const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const pkg = 'http://schemas.openxmlformats.org/package/2006';
+  const ooxml = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
+
+  const zip = new window.JSZip();
+  const colWidths = [6, 12, 28, 10, 10, 9, 9, 9, 9, 11, 14, 34];
+  const colsXml = `<cols>${colWidths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>`;
+
+  sheets.forEach(({ rows }, i) => {
+    const data = rows.map((row, r) => `<row r="${r + 1}">${row.map((val, c) => {
+      const ref = `${colLetter(c)}${r + 1}`;
+      if (r === 0) return `<c r="${ref}" t="s" s="1"><v>${str(val)}</v></c>`;
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        const styleIdx = c === 9 ? 5 : 4;
+        return `<c r="${ref}" s="${styleIdx}"><v>${val}</v></c>`;
+      }
+      const styleIdx = (c === 2 || c === 11) ? 2 : 3;
+      return `<c r="${ref}" t="s" s="${styleIdx}"><v>${str(val)}</v></c>`;
+    }).join('')}</row>`).join('');
+    zip.file(`xl/worksheets/sheet${i + 1}.xml`, `${head}<worksheet xmlns="${main}"><dimension ref="A1:L${rows.length}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="16"/>${colsXml}<sheetData>${data}</sheetData></worksheet>`);
+  });
+
+  zip.file('xl/sharedStrings.xml', `${head}<sst xmlns="${main}" uniqueCount="${strings.length}">${strings.map((v) => `<si><t>${xmlEscape(v)}</t></si>`).join('')}</sst>`);
+  const thin = '<left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/>';
+  zip.file('xl/styles.xml', `${head}<styleSheet xmlns="${main}"><fonts count="2"><font><sz val="11"/><name val="Times New Roman"/></font><font><b/><sz val="11"/><name val="Times New Roman"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${thin}</border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="center"/></xf><xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="center"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="right"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="right"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`);
+  zip.file('xl/workbook.xml', `${head}<workbook xmlns="${main}" xmlns:r="${rel}"><bookViews><workbookView/></bookViews><sheets>${sheets.map((s, i) => `<sheet name="${xmlEscape(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`);
+  const link = (id, type, target) => `<Relationship Id="rId${id}" Type="${rel}/${type}" Target="${target}"/>`;
+  zip.file('xl/_rels/workbook.xml.rels', `${head}<Relationships xmlns="${pkg}/relationships">${sheets.map((_, i) => link(i + 1, 'worksheet', `worksheets/sheet${i + 1}.xml`)).join('')}${link(sheets.length + 1, 'styles', 'styles.xml')}${link(sheets.length + 2, 'sharedStrings', 'sharedStrings.xml')}</Relationships>`);
+  zip.file('_rels/.rels', `${head}<Relationships xmlns="${pkg}/relationships">${link(1, 'officeDocument', 'xl/workbook.xml')}</Relationships>`);
+  const part = (name, type) => `<Override PartName="/xl/${name}" ContentType="${ooxml}.${type}+xml"/>`;
+  zip.file('[Content_Types].xml', `${head}<Types xmlns="${pkg}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${part('workbook.xml', 'sheet.main')}${sheets.map((_, i) => part(`worksheets/sheet${i + 1}.xml`, 'worksheet')).join('')}${part('styles.xml', 'styles')}${part('sharedStrings.xml', 'sharedStrings')}</Types>`);
+
+  const blob = await zip.generateAsync({
+    type: 'blob',
+    compression: 'DEFLATE',
+    mimeType: `${ooxml}.sheet`
+  });
+  const clsPart = classLabel ? `-${safeFileSlug(classLabel)}` : '';
+  const filename = `bang-diem-${safeFileSlug(exam?.name)}${clsPart}.xlsx`;
+  downloadBlob(blob, filename);
+  return filename;
+}

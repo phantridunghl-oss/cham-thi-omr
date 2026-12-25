@@ -1,4 +1,4 @@
-# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.24.0
+# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.26.0
 
 Ứng dụng web tiến bộ (PWA) chấm phiếu trả lời trắc nghiệm **thuần JavaScript + HTML5 Canvas 2D**, hoạt động **100% ngoại tuyến** trên điện thoại và máy tính, không cần máy chủ, dữ liệu lưu riêng tư ngay trên thiết bị.
 
@@ -60,17 +60,19 @@ Bấm **Tải mẫu Excel (.xlsx)**, **Tải mẫu Word (.docx)** hoặc **Mẫu
 
 ## Cách cập nhật lên GitHub Pages
 
-1. Đặt cả hai tệp `omr-grader-pwa-v2_24_0.zip` và `day-len-git-v2_24_0.ps1` vào thư mục `Downloads`.
+1. Đặt cả hai tệp `omr-grader-pwa-v2_26_0.zip` và `day-len-git-v2_26_0.ps1` vào thư mục `Downloads`.
 2. Mở **PowerShell** và chạy:
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_24_0.ps1"
+powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_26_0.ps1"
 ```
-3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.24.0` mới nhất (dữ liệu đã chấm không bị mất).
+3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.26.0` mới nhất (dữ liệu đã chấm không bị mất).
 
 ---
 
 ## Lịch sử phiên bản gần đây
 
+- **v2.26.0:** Thêm hình minh họa trực quan (SVG ngoại tuyến) trong mục Hướng dẫn; tách nhịp đọc từng câu kèm khoảng nghỉ tự nhiên để giọng gọn mà vẫn kịp ghi lên bài.
+- **v2.25.0:** Thêm ô nhập điểm Tự luận tự cộng vào Tổng điểm; chọn nhanh học sinh chưa chấm theo lớp; xuất thẳng bảng điểm Excel (.xlsx) tách từng lớp 1 trang; thêm nút Nghe thử, tự lưu tùy chọn Camera/Âm báo và giảm tải CPU khi camera chờ phiếu.
 - **v2.24.0:** Tự động tắt camera sau 90 giây không quét (hoặc khi ẩn ứng dụng/khóa màn hình) để tránh nóng máy, hao pin.
 - **v2.23.1:** Sửa dữ liệu mẫu trong file danh sách xuất ra dùng tên gọn (Nguyễn Văn A, B, C; lớp 10A1, 10A2) và không chèn lại danh sách thật.
 - **v2.23.0:** Thêm nút chỉnh tốc độ đọc điểm và câu sai (0.5x – 2.0x, lưu tự động) ngay ở phần chấm bài.

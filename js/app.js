@@ -61,11 +61,11 @@ import {
   exportStampedFiducialPNG,
   loadPdfForTemplateImport
 } from './template-io.js';
-import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv } from './excel-key.js';
+import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportScoresXlsx } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.24.0';
-export const APP_VERSION_LABEL = 'v2.24.0';
+export const APP_VERSION = 'v2.26.0';
+export const APP_VERSION_LABEL = 'v2.26.0';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -607,28 +607,45 @@ function playBeep(isError = false) {
   } catch {}
 }
 
-/** Các câu đọc cho từng phần; câu bỏ trống cũng tính là sai, câu chưa nhập đáp án thì bỏ qua. */
+/** Các nhịp đọc từng câu kèm khoảng nghỉ rõ ràng để giáo viên kịp ghi lên bài mà giọng vẫn gọn, không kéo dài buồn ngủ. */
 function wrongAnswerSentences(record, withKey) {
   const out = [];
   const p1 = (record.part1?.details || []).filter((d) => d.key && !d.isCorrect)
-    .map((d) => `câu ${d.question}${withKey ? ` ${d.key}` : ''}`);
-  if (p1.length) out.push(`Phần một${withKey ? '.' : ' sai'} ${p1.join('. ')}.`);
+    .map((d) => ({
+      text: `Câu ${d.question}${withKey ? `, ${d.key}` : ''}.`,
+      pauseAfter: withKey ? 700 : 620
+    }));
+  if (p1.length) {
+    out.push({ text: withKey ? 'Phần một.' : 'Phần một sai.', pauseAfter: 420 });
+    out.push(...p1);
+  }
   const p2 = (record.part2?.details || []).map((d) => {
     const subs = Object.entries(d.subDetails).filter(([, v]) => v.key && !v.isCorrect)
       .map(([k, v]) => withKey ? `${k} ${v.key === 'Đ' ? 'đúng' : 'sai'}` : `ý ${k}`);
-    return subs.length ? `câu ${d.question}, ${subs.join(', ')}` : '';
+    return subs.length ? { text: `Câu ${d.question}, ${subs.join(', ')}.`, pauseAfter: 880 } : null;
   }).filter(Boolean);
-  if (p2.length) out.push(`Phần hai${withKey ? '.' : ' sai'} ${p2.join('. ')}.`);
+  if (p2.length) {
+    out.push({ text: withKey ? 'Phần hai.' : 'Phần hai sai.', pauseAfter: 420 });
+    out.push(...p2);
+  }
   const p3 = (record.part3?.details || []).filter((d) => d.key && !d.isCorrect)
-    .map((d) => `câu ${d.question}${withKey ? ` ${d.key.replace('-', 'âm ').replace(/[.,]/, ' phẩy ')}` : ''}`);
-  if (p3.length) out.push(`Phần ba${withKey ? '.' : ' sai'} ${p3.join('. ')}.`);
-  return out.length ? out : ['Không sai câu nào.'];
+    .map((d) => ({
+      text: `Câu ${d.question}${withKey ? `, ${d.key.replace('-', 'âm ').replace(/[.,]/, ' phẩy ')}` : ''}.`,
+      pauseAfter: withKey ? 800 : 650
+    }));
+  if (p3.length) {
+    out.push({ text: withKey ? 'Phần ba.' : 'Phần ba sai.', pauseAfter: 420 });
+    out.push(...p3);
+  }
+  return out.length ? out : [{ text: 'Không sai câu nào.', pauseAfter: 0 }];
 }
 
 const SPEECH_RATE_KEY = 'omr_speech_rate';
 const SPEECH_RATE_MIN = 0.5;
 const SPEECH_RATE_MAX = 2.0;
 const SPEECH_RATE_STEP = 0.1;
+let speechSeqId = 0;
+let speechPauseTimer = null;
 
 function clampSpeechRate(val) {
   const n = Number(val);
@@ -661,23 +678,53 @@ function setSpeechRate(val) {
   return rate;
 }
 
-function sayVietnamese(texts) {
+function stopVietnameseSpeech() {
+  speechSeqId++;
+  if (speechPauseTimer) {
+    clearTimeout(speechPauseTimer);
+    speechPauseTimer = null;
+  }
+  try { window.speechSynthesis?.cancel(); } catch {}
+}
+
+function sayVietnamese(items) {
   if (!('speechSynthesis' in window)) return showToast('Thiết bị này không hỗ trợ đọc giọng nói.');
-  try {
-    window.speechSynthesis.cancel();
-    const rate = getSpeechRate();
-    // Tách từng phần để trình duyệt không cắt ngang câu đọc dài
-    for (const text of texts) {
+  stopVietnameseSpeech();
+  const seq = speechSeqId;
+  const rate = getSpeechRate();
+  const queue = (items || [])
+    .map((item) => typeof item === 'string' ? { text: item, pauseAfter: 550 } : item)
+    .filter((item) => item && String(item.text || '').trim());
+  if (!queue.length) return;
+
+  const speakAt = (idx) => {
+    if (seq !== speechSeqId || idx >= queue.length) return;
+    try {
+      const { text, pauseAfter = 550 } = queue[idx];
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'vi-VN';
       utter.rate = rate;
+      let finished = false;
+      const next = () => {
+        if (finished || seq !== speechSeqId) return;
+        finished = true;
+        if (idx + 1 >= queue.length) return;
+        const scaledPause = Math.min(1400, Math.max(220, Math.round(pauseAfter / Math.sqrt(rate))));
+        speechPauseTimer = setTimeout(() => {
+          speechPauseTimer = null;
+          speakAt(idx + 1);
+        }, scaledPause);
+      };
+      utter.onend = next;
+      utter.onerror = next;
       window.speechSynthesis.speak(utter);
-    }
-  } catch {}
+    } catch {}
+  };
+  speakAt(0);
 }
 
 function readWrongAnswers(record) {
-  if (record.status === 'MISSING_EXAM_CODE') return sayVietnamese(['Chưa có mã đề, không đọc được câu sai.']);
+  if (record.status === 'MISSING_EXAM_CODE') return sayVietnamese([{ text: 'Chưa có mã đề, không đọc được câu sai.', pauseAfter: 0 }]);
   const withKey = document.getElementById('toggle-read-key')?.checked;
   sayVietnamese(wrongAnswerSentences(record, withKey));
 }
@@ -687,18 +734,21 @@ function speakScoreVietnamese(record) {
   const readWrong = document.getElementById('toggle-read-wrong')?.checked;
   if (!voiceEnabled && !readWrong) return;
   if (voiceEnabled) playBeep(record.needsReview);
-  const texts = [];
+  const items = [];
   if (voiceEnabled) {
     const scoreStr = String(record.totalScore).replace('.', ' phẩy ');
     const who = record.sbd ? `Số báo danh ${record.sbd.split('').join(' ')}, đạt` : 'Đạt';
-    texts.push(record.status === 'MISSING_EXAM_CODE'
-      ? `Cảnh báo, sai mã đề ${record.examCode || 'trống'}`
-      : `${who} ${scoreStr} điểm`);
+    items.push({
+      text: record.status === 'MISSING_EXAM_CODE'
+        ? `Cảnh báo, sai mã đề ${record.examCode || 'trống'}.`
+        : `${who} ${scoreStr} điểm.`,
+      pauseAfter: 750
+    });
   }
   if (readWrong && record.status !== 'MISSING_EXAM_CODE') {
-    texts.push(...wrongAnswerSentences(record, document.getElementById('toggle-read-key')?.checked));
+    items.push(...wrongAnswerSentences(record, document.getElementById('toggle-read-key')?.checked));
   }
-  if (texts.length) sayVietnamese(texts);
+  if (items.length) sayVietnamese(items);
 }
 
 function updateNetworkBadge() {
@@ -1687,7 +1737,13 @@ function recomputeRecord(exam, record) {
   if (singleMode && graded.resolvedExamCode) {
     record.examCode = graded.resolvedExamCode;
   }
-  record.totalScore = graded.totalScore;
+  record.mcqScore = graded.totalScore;
+  const rawEssay = record.essayScore;
+  const essayNum = (rawEssay != null && rawEssay !== '' && Number.isFinite(Number(rawEssay)))
+    ? Math.max(0, Math.round(Number(rawEssay) * 100) / 100)
+    : null;
+  record.essayScore = essayNum;
+  record.totalScore = Math.round((graded.totalScore + (essayNum || 0)) * 100) / 100;
   record.maxScore = graded.maxScore;
   record.part1 = graded.part1;
   record.part2 = graded.part2;
@@ -2136,6 +2192,7 @@ async function startCamera() {
     document.getElementById('btn-manual-snap').disabled = false;
     stableStartTime = null;
     lastStableCorners = null;
+    lastCornerSeenTs = 0;
     keepScreenOn();
     const track = cameraStream.getVideoTracks()[0];
     document.getElementById('btn-torch').classList.toggle('hidden', !track.getCapabilities?.().torch);
@@ -2256,6 +2313,7 @@ function drawCameraViewfinder(overlayCanvas, partialCorners, foundAll, stability
 }
 
 let lastDetectTs = 0;
+let lastCornerSeenTs = 0;
 function runCameraDetectionLoop(ts = 0) {
   if (!cameraStream) return;
   const video = document.getElementById('camera-video');
@@ -2264,11 +2322,13 @@ function runCameraDetectionLoop(ts = 0) {
   const stabWrap = document.getElementById('camera-stability-bar-wrap');
   const stabBar = document.getElementById('camera-stability-bar');
 
-  if (ts - lastDetectTs >= 110 && !isCapturingNow && !cameraPaused) {
+  const detectInterval = (lastCornerSeenTs && ts - lastCornerSeenTs < 1500) ? 110 : 240;
+  if (ts - lastDetectTs >= detectInterval && !isCapturingNow && !cameraPaused) {
     lastDetectTs = ts;
     try {
     const camTpl = getTemplate(getActiveExam()?.templateId);
     const det = detectCornersOnVideoFrame(video, camTpl);
+    if (det.foundCount > 0) lastCornerSeenTs = ts;
     const autoEnabled = document.getElementById('toggle-auto-capture')?.checked;
     const now = performance.now();
 
@@ -2427,6 +2487,50 @@ function renderReviewQueue() {
     .join('');
 }
 
+function renderViewerQuickStudentPicker(exam, record) {
+  const wrap = document.getElementById('viewer-quick-student-wrap');
+  const sel = document.getElementById('viewer-quick-student');
+  const countEl = document.getElementById('viewer-quick-student-count');
+  if (!wrap || !sel) return;
+  const roster = exam?.roster || [];
+  if (!roster.length) {
+    wrap.classList.add('hidden');
+    return;
+  }
+  const targetCls = String(record.className || exam.activeClass || '').trim();
+  const targetKey = normClassKey(targetCls);
+  const pool = targetKey
+    ? roster.filter((st) => normClassKey(st.className) === targetKey)
+    : roster;
+  if (!pool.length) {
+    wrap.classList.add('hidden');
+    return;
+  }
+  const gradedKeys = new Set();
+  for (const r of (exam.results || [])) {
+    if (r.id === record.id || !r.sbd) continue;
+    gradedKeys.add(`${normClassKey(r.className)}|${normSbd(r.sbd)}`);
+  }
+  const ungraded = pool.filter((st) => !gradedKeys.has(`${normClassKey(st.className)}|${normSbd(st.sbd)}`));
+  wrap.classList.remove('hidden');
+  if (countEl) {
+    countEl.textContent = targetCls
+      ? `Lớp ${targetCls}: còn ${ungraded.length}/${pool.length}`
+      : `Còn ${ungraded.length}/${pool.length}`;
+  }
+  if (!ungraded.length) {
+    sel.innerHTML = '<option value="">✓ Đã chấm đủ danh sách lớp này</option>';
+    return;
+  }
+  const opts = ['<option value="">— Chạm để gán nhanh SBD &amp; Họ tên —</option>'];
+  ungraded.forEach((st, idx) => {
+    const clsTag = (!targetCls && st.className) ? ` (${st.className})` : '';
+    const val = JSON.stringify({ sbd: st.sbd || '', name: st.name || '', className: st.className || '' });
+    opts.push(`<option value="${escapeHtml(val)}">${escapeHtml(st.sbd)} — ${escapeHtml(st.name)}${escapeHtml(clsTag)}</option>`);
+  });
+  sel.innerHTML = opts.join('');
+}
+
 async function openResultInViewer(resultId) {
   const exam = getActiveExam();
   if (!exam) return;
@@ -2475,11 +2579,18 @@ async function openResultInViewer(resultId) {
     editNameEl.value = record.manualStudentName || (!autoBlankNames.includes(record.studentName) ? (record.studentName || '') : '');
   }
   updateViewerNameDatalist(exam, record.className || '');
+  renderViewerQuickStudentPicker(exam, record);
+  const editEssayEl = document.getElementById('viewer-edit-essay');
+  if (editEssayEl) editEssayEl.value = record.essayScore != null ? String(record.essayScore) : '';
 
+  const essayRowHtml = record.essayScore != null
+    ? `<div class="flex flex-wrap justify-between gap-2 text-brand-800"><span>Tự luận (cộng thêm):</span><strong>+${escapeHtml(record.essayScore)} đ</strong></div>`
+    : '';
   document.getElementById('viewer-section-breakdown').innerHTML = `
     <div class="flex flex-wrap justify-between gap-2"><span>Phần I (ABCD):</span><strong>${escapeHtml(record.part1.score)} đ (${escapeHtml(record.part1.correctCount)}/${escapeHtml(record.part1.activeCount)} câu)</strong></div>
     <div class="flex flex-wrap justify-between gap-2"><span>Phần II (Đúng/Sai):</span><strong>${escapeHtml(record.part2.score)} đ (${escapeHtml((record.part2.details || []).reduce((n, d) => n + d.matchedSubCount, 0))}/${escapeHtml(record.part2.activeCount * 4)} ý • ${escapeHtml(record.part2.correctCount)}/${escapeHtml(record.part2.activeCount)} câu trọn)</strong></div>
     <div class="flex flex-wrap justify-between gap-2"><span>Phần III (Trả lời ngắn):</span><strong>${escapeHtml(record.part3.score)} đ (${escapeHtml(record.part3.correctCount)}/${escapeHtml(record.part3.activeCount)} câu)</strong></div>
+    ${essayRowHtml}
   `;
   document.getElementById('viewer-meta-info').textContent = `${record.sourceLabel || 'Phiếu'} • Xoay tự động: ${record.rotatedDegrees || 0}°`;
 
@@ -3044,7 +3155,7 @@ function renderScoresDashboard() {
   }
 
   if (filtered.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="10" class="py-6 text-center text-xs text-slate-400">Không có bài nào khớp bộ lọc đang chọn.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="11" class="py-6 text-center text-xs text-slate-400">Không có bài nào khớp bộ lọc đang chọn.</td></tr>';
     return;
   }
 
@@ -3063,6 +3174,7 @@ function renderScoresDashboard() {
         <td class="py-2.5 px-3 text-right">${escapeHtml(r.part1.score)}</td>
         <td class="py-2.5 px-3 text-right">${escapeHtml(r.part2.score)}</td>
         <td class="py-2.5 px-3 text-right">${escapeHtml(r.part3.score)}</td>
+        <td class="py-2.5 px-3 text-right text-slate-600">${r.essayScore != null ? escapeHtml(r.essayScore) : '—'}</td>
         <td class="py-2.5 px-3 text-right font-bold text-brand-700">${escapeHtml(r.totalScore)}</td>
         <td class="py-2.5 px-3 text-center">
           ${r.needsReview ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">Cần kiểm tra</span>' : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">Hợp lệ</span>'}
@@ -3215,10 +3327,10 @@ function exportScoresToCSV() {
     }
     return '"' + s.replace(/"/g, '""') + '"';
   };
-  const headers = ['STT', 'SBD', 'Họ và tên', 'Lớp', 'Mã đề', 'Điểm Phần I', 'Điểm Phần II', 'Điểm Phần III', 'Tổng điểm', 'Trạng thái', 'Cảnh báo'];
+  const headers = ['STT', 'SBD', 'Họ và tên', 'Lớp', 'Mã đề', 'Điểm Phần I', 'Điểm Phần II', 'Điểm Phần III', 'Điểm Tự luận', 'Tổng điểm', 'Trạng thái', 'Cảnh báo'];
   const rows = exportRows.map((r, idx) => [
     idx + 1, r.sbd, r.studentName || '', r.className || '', r.examCode,
-    r.part1.score, r.part2.score, r.part3.score, r.totalScore,
+    r.part1.score, r.part2.score, r.part3.score, r.essayScore != null ? r.essayScore : '', r.totalScore,
     r.needsReview ? 'Cần kiểm tra' : 'Hợp lệ',
     (r.smartWarnings || []).join(' | ')
   ]);
@@ -3232,6 +3344,18 @@ function exportScoresToCSV() {
   const clsSuffix = getActiveScoreClassLabel() ? `_${sanitizeFileSegment(getActiveScoreClassLabel(), 'lop')}` : '';
   downloadBlob(blob, `${sanitizeFileSegment(exam.name, 'bang_diem')}${clsSuffix}.csv`);
   showToast('Đã xuất báo cáo bảng điểm (.csv) — bạn có thể mở trực tiếp bằng Excel.');
+}
+
+async function exportScoresToExcelXlsx() {
+  const exam = getActiveExam();
+  const exportRows = getClassFilteredResults(exam);
+  if (!exam || !exportRows.length) return showToast('Chưa có bài chấm nào trong lớp đang chọn để xuất Excel (.xlsx).');
+  try {
+    const fileName = await exportScoresXlsx(exam, exportRows, getActiveScoreClassLabel() || '');
+    showToast(`Đã xuất bảng điểm Excel: ${fileName}`);
+  } catch (err) {
+    showToast(err.message || 'Không thể xuất file Excel (.xlsx).');
+  }
 }
 
 /**
@@ -3910,7 +4034,7 @@ function bindEvents() {
     if (!record) return showToast('Hãy mở một bài đã chấm trước.');
     readWrongAnswers(record);
   });
-  document.getElementById('btn-read-stop')?.addEventListener('click', () => window.speechSynthesis?.cancel());
+  document.getElementById('btn-read-stop')?.addEventListener('click', stopVietnameseSpeech);
   renderSpeechRateUI();
   document.getElementById('btn-read-rate-down')?.addEventListener('click', () => {
     setSpeechRate(getSpeechRate() - SPEECH_RATE_STEP);
@@ -3922,6 +4046,25 @@ function bindEvents() {
     setSpeechRate(1);
     showToast('Đã đặt tốc độ đọc về mặc định 1.0x');
   });
+  document.getElementById('btn-read-rate-test')?.addEventListener('click', () => {
+    sayVietnamese([
+      { text: 'Đạt 8 phẩy 5 điểm.', pauseAfter: 750 },
+      { text: 'Phần một.', pauseAfter: 420 },
+      { text: 'Câu 3, A.', pauseAfter: 700 },
+      { text: 'Câu 7, C.', pauseAfter: 0 }
+    ]);
+  });
+  for (const id of ['toggle-voice-score', 'toggle-auto-capture']) {
+    const box = document.getElementById(id);
+    if (!box) continue;
+    try {
+      const saved = localStorage.getItem(`omr_${id}`);
+      if (saved === '0' || saved === '1') box.checked = saved === '1';
+    } catch {}
+    box.addEventListener('change', () => {
+      try { localStorage.setItem(`omr_${id}`, box.checked ? '1' : '0'); } catch {}
+    });
+  }
 
   // Thanh chọn / thêm lớp đang chấm ở Tab 2
   document.getElementById('grade-class-select')?.addEventListener('change', (e) => {
@@ -3989,6 +4132,15 @@ function bindEvents() {
     } else if (!newName) {
       delete record.manualStudentName;
     }
+    const rawEssayStr = (document.getElementById('viewer-edit-essay')?.value || '').trim().replace(',', '.');
+    if (rawEssayStr === '') {
+      record.essayScore = null;
+    } else {
+      const parsedEssay = Number(rawEssayStr);
+      if (Number.isFinite(parsedEssay) && parsedEssay >= 0) {
+        record.essayScore = Math.round(parsedEssay * 100) / 100;
+      }
+    }
     refreshAllDuplicateWarnings(exam);
     saveState();
     renderGradeClassBar(exam);
@@ -3999,6 +4151,27 @@ function bindEvents() {
   document.getElementById('viewer-edit-code')?.addEventListener('change', handleManualHeaderEdit);
   document.getElementById('viewer-edit-class')?.addEventListener('change', handleManualHeaderEdit);
   document.getElementById('viewer-edit-name')?.addEventListener('change', handleManualHeaderEdit);
+  document.getElementById('viewer-edit-essay')?.addEventListener('change', handleManualHeaderEdit);
+  document.getElementById('viewer-quick-student')?.addEventListener('change', async (e) => {
+    const raw = e.target.value;
+    if (!raw) return;
+    const exam = getActiveExam();
+    if (!exam || !activeResultId) return;
+    const record = (exam.results || []).find((r) => r.id === activeResultId);
+    if (!record) return;
+    try {
+      const st = JSON.parse(raw);
+      record.sbd = String(st.sbd || '').trim();
+      if (st.className) record.className = String(st.className).trim();
+      delete record.manualStudentName;
+      refreshAllDuplicateWarnings(exam);
+      saveState();
+      renderGradeClassBar(exam);
+      renderScoresDashboard();
+      await openResultInViewer(record.id);
+      showToast(`Đã gán: SBD ${record.sbd} — ${st.name}`);
+    } catch {}
+  });
 
   document.getElementById('btn-delete-active-result')?.addEventListener('click', () => {
     const exam = getActiveExam();
@@ -4465,6 +4638,7 @@ function bindEvents() {
       renderScoresDashboard();
     });
   });
+  document.getElementById('btn-export-xlsx')?.addEventListener('click', exportScoresToExcelXlsx);
   document.getElementById('btn-export-csv')?.addEventListener('click', exportScoresToCSV);
   document.getElementById('btn-export-zip')?.addEventListener('click', exportGradedImagesZip);
 
