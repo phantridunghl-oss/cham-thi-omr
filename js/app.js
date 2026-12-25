@@ -64,8 +64,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportScoresXlsx } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.26.0';
-export const APP_VERSION_LABEL = 'v2.26.0';
+export const APP_VERSION = 'v2.27.0';
+export const APP_VERSION_LABEL = 'v2.27.0';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -641,6 +641,7 @@ function wrongAnswerSentences(record, withKey) {
 }
 
 const SPEECH_RATE_KEY = 'omr_speech_rate';
+const SPEECH_VOICE_KEY = 'omr_speech_voice';
 const SPEECH_RATE_MIN = 0.5;
 const SPEECH_RATE_MAX = 2.0;
 const SPEECH_RATE_STEP = 0.1;
@@ -687,11 +688,59 @@ function stopVietnameseSpeech() {
   try { window.speechSynthesis?.cancel(); } catch {}
 }
 
+function getSavedSpeechVoiceURI() {
+  try { return localStorage.getItem(SPEECH_VOICE_KEY) || ''; } catch { return ''; }
+}
+
+function setSavedSpeechVoiceURI(uri) {
+  try { localStorage.setItem(SPEECH_VOICE_KEY, uri || ''); } catch {}
+}
+
+function isVietnameseVoice(v) {
+  const lang = String(v?.lang || '').toLowerCase();
+  const name = String(v?.name || '');
+  return lang.startsWith('vi') || /viet|tiếng việt|hoaimy|namminh|linh/i.test(name);
+}
+
+function getSelectedSpeechVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices?.() || [];
+  if (!voices.length) return null;
+  const savedUri = getSavedSpeechVoiceURI();
+  if (savedUri) {
+    const matched = voices.find((v) => v.voiceURI === savedUri || v.name === savedUri);
+    if (matched) return matched;
+  }
+  return voices.find(isVietnameseVoice) || null;
+}
+
+function populateSpeechVoiceSelect() {
+  const sel = document.getElementById('select-read-voice');
+  if (!sel || !('speechSynthesis' in window)) return;
+  const voices = window.speechSynthesis.getVoices?.() || [];
+  const savedUri = getSavedSpeechVoiceURI();
+  const viVoices = voices.filter(isVietnameseVoice);
+  const list = viVoices.length ? viVoices : voices.slice(0, 20);
+  const opts = ['<option value="">Mặc định (Tiếng Việt)</option>'];
+  for (const v of list) {
+    const cleanName = String(v.name || v.voiceURI).replace(/Microsoft |Google /g, (m) => m).trim();
+    const label = `${cleanName}${v.lang ? ` (${v.lang})` : ''}`;
+    opts.push(`<option value="${escapeHtml(v.voiceURI)}">${escapeHtml(label)}</option>`);
+  }
+  sel.innerHTML = opts.join('');
+  if (savedUri && list.some((v) => v.voiceURI === savedUri)) {
+    sel.value = savedUri;
+  } else {
+    sel.value = '';
+  }
+}
+
 function sayVietnamese(items) {
   if (!('speechSynthesis' in window)) return showToast('Thiết bị này không hỗ trợ đọc giọng nói.');
   stopVietnameseSpeech();
   const seq = speechSeqId;
   const rate = getSpeechRate();
+  const voice = getSelectedSpeechVoice();
   const queue = (items || [])
     .map((item) => typeof item === 'string' ? { text: item, pauseAfter: 550 } : item)
     .filter((item) => item && String(item.text || '').trim());
@@ -702,7 +751,12 @@ function sayVietnamese(items) {
     try {
       const { text, pauseAfter = 550 } = queue[idx];
       const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'vi-VN';
+      if (voice) {
+        utter.voice = voice;
+        utter.lang = voice.lang || 'vi-VN';
+      } else {
+        utter.lang = 'vi-VN';
+      }
       utter.rate = rate;
       let finished = false;
       const next = () => {
@@ -4053,6 +4107,16 @@ function bindEvents() {
       { text: 'Câu 3, A.', pauseAfter: 700 },
       { text: 'Câu 7, C.', pauseAfter: 0 }
     ]);
+  });
+  populateSpeechVoiceSelect();
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.addEventListener?.('voiceschanged', populateSpeechVoiceSelect);
+  }
+  document.getElementById('select-read-voice')?.addEventListener('change', (e) => {
+    const uri = e.target.value;
+    setSavedSpeechVoiceURI(uri);
+    const chosenText = e.target.selectedOptions?.[0]?.textContent || 'Mặc định (Tiếng Việt)';
+    showToast(`Đã chọn giọng đọc: ${chosenText}`);
   });
   for (const id of ['toggle-voice-score', 'toggle-auto-capture']) {
     const box = document.getElementById(id);

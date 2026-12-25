@@ -390,6 +390,12 @@
               <button id="btn-read-rate-up" type="button" aria-label="Tăng tốc độ đọc" class="min-h-[2.25rem] w-9 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-bold">+</button>
               <button id="btn-read-rate-test" type="button" class="min-h-[2.25rem] px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold whitespace-nowrap">Nghe thử</button>
             </div>
+            <div class="inline-flex items-center gap-1.5 min-w-0">
+              <label for="select-read-voice" class="whitespace-nowrap">Giọng đọc:</label>
+              <select id="select-read-voice" aria-label="Chọn giọng đọc" class="min-h-[2.25rem] max-w-[220px] px-2.5 py-1.5 rounded-xl border border-brand-300 bg-white text-xs font-bold text-slate-800">
+                <option value="">Mặc định (Tiếng Việt)</option>
+              </select>
+            </div>
             <button id="btn-read-wrong" type="button" class="min-h-[2.25rem] px-3 py-1.5 rounded-xl border border-brand-300 bg-white hover:bg-brand-50 text-brand-800 text-xs font-bold">🔊 Đọc câu sai bài đang mở</button>
             <button id="btn-read-stop" type="button" class="min-h-[2.25rem] px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold">Dừng đọc</button>
           </div>
@@ -1312,7 +1318,7 @@
               </div>
               <ul>
                 <li><strong>Mã đề đang chấm:</strong> Chọn trước khi chấm, nhất là khi phiếu chỉ ghi mã đề bằng chữ. Xếp bài theo từng mã để chấm. Mã đã chọn áp dụng cho các bài chấm sau đó; phiếu có ô tô mã đề thì để <em>Tự đọc từ phiếu</em>.</li>
-                <li><strong>Đọc điểm &amp; câu sai:</strong> Bật <em>Đọc câu sai sau khi chấm</em> (quét camera hoặc tải từng ảnh). Bật thêm <em>Đọc kèm đáp án đúng</em> để nghe ngắn gọn, VD: "câu 1 A". Dùng cụm nút <em>Tốc độ đọc (− / 1.0x / +)</em> và <em>Nghe thử</em> để chỉnh nhanh hoặc chậm từ <code>0.5x</code> đến <code>2.0x</code> (áp dụng cho cả đọc điểm lẫn đọc câu sai; bấm vào mức tốc độ để đặt lại <code>1.0x</code>). Bài tải hàng loạt: mở bài rồi bấm <em>Đọc câu sai bài đang mở</em>; bấm <em>Dừng đọc</em> để ngắt. Cần máy có giọng tiếng Việt.</li>
+                <li><strong>Đọc điểm &amp; câu sai:</strong> Bật <em>Đọc câu sai sau khi chấm</em> (quét camera hoặc tải từng ảnh). Bật thêm <em>Đọc kèm đáp án đúng</em> để nghe ngắn gọn, VD: "câu 1 A". Dùng cụm nút <em>Tốc độ đọc (− / 1.0x / +)</em>, ô <em>Giọng đọc</em> và <em>Nghe thử</em> để chỉnh nhanh hoặc chậm từ <code>0.5x</code> đến <code>2.0x</code> (áp dụng cho cả đọc điểm lẫn đọc câu sai; bấm vào mức tốc độ để đặt lại <code>1.0x</code>). Bài tải hàng loạt: mở bài rồi bấm <em>Đọc câu sai bài đang mở</em>; bấm <em>Dừng đọc</em> để ngắt. Cần máy có giọng tiếng Việt.</li>
                 <li><strong>Phiếu 16 câu - 4 Đ/S:</strong> Không có ô vuông đen, app canh theo 2 khung bảng. Chụp đủ cả tờ; nếu cần căn tay thì kéo 4 nút vào 4 góc tờ giấy. Họ tên, SBD có thể chọn nhanh từ danh sách học sinh chưa chấm ngay trong bài; phần tự luận nhập thẳng vào ô <em>Điểm tự luận</em> để app tự cộng vào Tổng điểm.</li>
                 <li><strong>Tải ảnh / Kéo thả / Ctrl+V:</strong> Chọn nhiều ảnh phiếu cùng lúc, kéo thả cả thư mục ảnh, dán nhanh bằng <code>Ctrl + V</code> trên máy tính, hoặc bấm <em>Chụp ảnh (Điện thoại)</em> để chụp từng tờ.</li>
                 <li><strong>Quét bằng Camera:</strong> Bấm <em>Bật camera</em> và căn đủ 4 ô vuông đen ở 4 góc vào khung (riêng phiếu 16 câu - 4 Đ/S căn cả tờ giấy). Bật <em>Tự chụp khi giữ yên (0,5 giây)</em> để tự động chấm liên tục, kèm tùy chọn <em>Âm báo &amp; Đọc điểm</em> và đèn flash (nếu thiết bị hỗ trợ). Camera tự tắt sau 90 giây không quét bài hoặc khi bạn chuyển ứng dụng để tránh nóng máy, hao pin.</li>
