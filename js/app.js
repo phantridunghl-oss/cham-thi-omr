@@ -64,8 +64,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.16.2';
-export const APP_VERSION_LABEL = 'v2.16.2';
+export const APP_VERSION = 'v2.17.0';
+export const APP_VERSION_LABEL = 'v2.17.0';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -178,6 +178,32 @@ function normClassKey(cls) {
   return String(cls || '').trim().toLowerCase();
 }
 
+// So số báo danh không kể số 0 ở đầu: 1, 01, 000001 là cùng một học sinh
+function normSbd(sbd) {
+  return String(sbd || '').trim().replace(/^0+(?=.)/, '');
+}
+
+// Xóa lớp tạo nhầm: giữ nguyên bài đã chấm và học sinh, chỉ chuyển về "Chưa phân lớp"
+function deleteGradeClass(exam, cls) {
+  const key = normClassKey(cls);
+  const inClass = (x) => normClassKey(x.className) === key;
+  const results = (exam.results || []).filter(inClass);
+  const students = (exam.roster || []).filter(inClass);
+  const detail = results.length || students.length
+    ? `\n\n${results.length} bài đã chấm và ${students.length} học sinh trong danh sách sẽ chuyển sang "Chưa phân lớp" (không bị xóa).`
+    : '';
+  if (!confirm(`Xóa lớp ${cls}?${detail}`)) return;
+  exam.classes = (exam.classes || []).filter((c) => normClassKey(c) !== key);
+  results.forEach((r) => { r.className = ''; });
+  students.forEach((st) => { st.className = ''; });
+  if (normClassKey(exam.activeClass) === key) exam.activeClass = '';
+  if (normClassKey(activeScoreClassFilter) === key) activeScoreClassFilter = '__all__';
+  refreshAllDuplicateWarnings(exam);
+  saveState();
+  renderAll();
+  showToast(`Đã xóa lớp ${cls}.`);
+}
+
 function rosterEntryKey(className, sbd) {
   return `${normClassKey(className)}::${String(sbd || '').trim()}`;
 }
@@ -230,6 +256,8 @@ function renderGradeClassBar(exam) {
     ].join('');
     sel.value = classes.find((c) => normClassKey(c) === normClassKey(current)) || '';
   }
+
+  document.getElementById('btn-delete-grade-class')?.classList.toggle('hidden', !sel?.value);
 
   if (datalist) {
     datalist.innerHTML = classes.map((c) => `<option value="${escapeHtml(c)}"></option>`).join('');
@@ -1556,7 +1584,7 @@ function recomputeRecord(exam, record) {
   }
   const recClsKey = normClassKey(record.className);
   const dupCount = (exam.results || []).filter(
-    (r) => r.id !== record.id && r.sbd && r.sbd === record.sbd && normClassKey(r.className) === recClsKey
+    (r) => r.id !== record.id && r.sbd && normSbd(r.sbd) === normSbd(record.sbd) && normClassKey(r.className) === recClsKey
   ).length;
   if (dupCount > 0) {
     const clsNote = record.className ? ` trong lớp ${record.className}` : '';
@@ -2209,7 +2237,7 @@ function handleAfterCameraGrade(record) {
   const recClsKey = normClassKey(record.className);
   const same = record.sbd
     ? (getActiveExam()?.results || []).find(
-        (r) => r.id !== record.id && normClassKey(r.className) === recClsKey && r.sbd === record.sbd
+        (r) => r.id !== record.id && normClassKey(r.className) === recClsKey && normSbd(r.sbd) === normSbd(record.sbd)
           && r.examCode === record.examCode && JSON.stringify(r.answers) === JSON.stringify(record.answers)
       )
     : null;
@@ -2222,7 +2250,7 @@ function handleAfterCameraGrade(record) {
 
   const sbd = String(record.sbd || '');
   const olds = sbd && !sbd.includes('?')
-    ? (getActiveExam()?.results || []).filter((r) => r.id !== record.id && r.sbd === record.sbd && normClassKey(r.className) === recClsKey)
+    ? (getActiveExam()?.results || []).filter((r) => r.id !== record.id && normSbd(r.sbd) === normSbd(record.sbd) && normClassKey(r.className) === recClsKey)
     : [];
   if (!olds.length) return finishCameraGrade(record);
 
@@ -3755,6 +3783,12 @@ function bindEvents() {
     saveState();
     renderGradeClassBar(exam);
     showToast(`Đã thêm và chuyển sang lớp ${cls}.`);
+  });
+
+  document.getElementById('btn-delete-grade-class')?.addEventListener('click', () => {
+    const exam = getActiveExam();
+    const cls = document.getElementById('grade-class-select')?.value;
+    if (exam && cls) deleteGradeClass(exam, cls);
   });
 
   // Lọc lớp và bấm dòng so sánh ở Tab 4
