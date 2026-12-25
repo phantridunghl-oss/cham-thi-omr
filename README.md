@@ -1,4 +1,4 @@
-# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.16.0
+# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.16.1
 
 Ứng dụng web tiến bộ (PWA) chấm phiếu trả lời trắc nghiệm **thuần JavaScript + HTML5 Canvas 2D**, hoạt động **100% ngoại tuyến** trên điện thoại và máy tính, không cần máy chủ, dữ liệu lưu riêng tư ngay trên thiết bị.
 
@@ -60,17 +60,18 @@ Bấm **Tải mẫu Excel (.xlsx)**, **Tải mẫu Word (.docx)** hoặc **Mẫu
 
 ## Cách cập nhật lên GitHub Pages
 
-1. Đặt cả hai tệp `omr-grader-pwa-v2_15_0.zip` và `day-len-git-v2_15_0.ps1` vào thư mục `Downloads`.
+1. Đặt cả hai tệp `omr-grader-pwa-v2_16_1.zip` và `day-len-git-v2_16_1.ps1` vào thư mục `Downloads`.
 2. Mở **PowerShell** và chạy:
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_15_0.ps1"
+powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_16_1.ps1"
 ```
-3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.14.2`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.16.0` mới nhất (dữ liệu đã chấm không bị mất).
+3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.16.1` mới nhất (dữ liệu đã chấm không bị mất).
 
 ---
 
 ## Lịch sử phiên bản gần đây
 
+- **v2.16.1:** Sửa máy tính mất menu; sửa nút/chữ đè nhau ở đáp án, chọn lớp, màn hình hẹp; sửa đọc CSV làm cụt số thập phân Phần III.
 - **v2.16.0:** Thêm xuất file mẫu đáp án 4 mã đề (`.xlsx`, `.docx`, `.csv`); thêm nhập file & xuất file mẫu danh sách học sinh (`.xlsx`, `.docx`, `.csv`); cập nhật hướng dẫn trong app và `README.md`.
 - **v2.14.2:** Thêm mẫu phiếu chuẩn **QM 2025 - A4 (12–4–6 / 12–2–4)**; cải tiến bắt 4 góc định vị cho ô tách đôi (`||`) và vùng bóng đổ/viền khung ngoài.
 - **v2.14.1:** Hiển thị thêm tổng số ý đúng ở Phần II Đúng/Sai.

@@ -36,7 +36,16 @@ async function readCsv(file) {
   const text = (await file.text()).replace(/^\uFEFF/, '');
   const head = text.split('\n')[0];
   const sep = head.includes('\t') ? '\t' : head.includes(';') ? ';' : ',';
-  return text.split(/\r?\n/).map((line) => line.split(sep).map((c) => c.replace(/^"|"$/g, '').trim()));
+  // Tách ô có xét dấu ngoặc kép, để số thập phân "63,4" không bị cắt thành hai ô
+  const cell = new RegExp(`("(?:[^"]|"")*"|[^${sep}]*)(${sep}|$)`, 'g');
+  return text.split(/\r?\n/).map((line) => {
+    const out = [];
+    for (const m of line.matchAll(cell)) {
+      out.push(m[1].replace(/^"|"$/g, '').replace(/""/g, '"').trim());
+      if (!m[2]) break;
+    }
+    return out;
+  });
 }
 
 /** Trả về { mã đề: { part1, part2, part3 } }. Mã '' nghĩa là file không ghi mã đề. */

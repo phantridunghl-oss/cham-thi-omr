@@ -29,7 +29,7 @@
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-1.5">
           <h1 class="font-bold text-slate-900 leading-tight text-base">Chấm Thi OMR</h1>
-          <button type="button" data-app-version-badge title="Bấm để xóa bộ nhớ đệm cũ và tải lại bản mới nhất" class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition shrink-0">v2.16.0</button>
+          <button type="button" data-app-version-badge title="Bấm để xóa bộ nhớ đệm cũ và tải lại bản mới nhất" class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition shrink-0">v2.16.1</button>
         </div>
         <p class="text-xs text-slate-500 leading-snug mt-0.5">Chấm trắc nghiệm ngoại tuyến</p>
       </div>
@@ -75,7 +75,7 @@
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5 min-w-0">
             <h2 id="header-title" class="text-sm sm:text-base lg:text-lg font-bold text-slate-900 truncate">Kỳ thi &amp; Đáp án</h2>
-            <button id="btn-app-version" type="button" data-app-version-badge title="Bấm để xóa bộ nhớ đệm cũ và tải lại bản mới nhất" class="shrink-0 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition">v2.16.0</button>
+            <button id="btn-app-version" type="button" data-app-version-badge title="Bấm để xóa bộ nhớ đệm cũ và tải lại bản mới nhất" class="shrink-0 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition">v2.16.1</button>
           </div>
           <p id="header-active-exam" class="text-xs text-slate-500 truncate">Kỳ thi mới</p>
         </div>
@@ -248,7 +248,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2.5">
               <div class="flex items-center gap-2 flex-wrap min-w-0" id="exam-code-pills"></div>
               <div class="flex items-center gap-2 w-full sm:w-auto">
-                <input id="input-new-code" type="text" maxlength="4" placeholder="Mã đề (VD: 101)" class="flex-1 sm:w-36 min-h-[2.5rem] px-3 py-1.5 rounded-xl border border-slate-300 text-sm font-mono">
+                <input id="input-new-code" type="text" maxlength="4" placeholder="Mã đề (VD: 101)" class="flex-1 min-w-0 sm:w-36 min-h-[2.5rem] px-3 py-1.5 rounded-xl border border-slate-300 text-sm font-mono">
                 <button id="btn-add-code" type="button" class="min-h-[2.5rem] px-4 py-1.5 rounded-xl bg-brand-700 text-white text-sm font-semibold hover:bg-brand-800 shrink-0">+ Thêm mã</button>
               </div>
             </div>
@@ -369,7 +369,7 @@
             </select>
             <button id="btn-add-grade-class" type="button" class="min-h-[2.25rem] px-3 py-1.5 rounded-xl border border-brand-300 bg-white hover:bg-brand-50 text-brand-800 text-xs font-bold whitespace-nowrap transition">+ Thêm lớp</button>
           </div>
-          <span id="grade-class-badge" class="text-xs font-semibold text-slate-500">Chuyển lớp trước khi chấm xấp bài mới để không bị báo trùng SBD</span>
+          <span id="grade-class-badge" class="w-full text-xs font-semibold text-slate-500">Chuyển lớp trước khi chấm xấp bài mới để không bị báo trùng SBD</span>
         </div>
 
         <div class="grid grid-cols-2 bg-slate-200/70 p-1 rounded-xl gap-1">
@@ -608,7 +608,7 @@
                 <span>Nhập nhanh .json</span>
                 <input id="builder-import-json" type="file" accept=".json" class="hidden">
               </label>
-              <select id="builder-load-existing" class="min-h-[2.25rem] max-w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700">
+              <select id="builder-load-existing" class="w-full sm:w-auto min-w-0 min-h-[2.25rem] max-w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700">
                 <option value="">Nạp mẫu có sẵn...</option>
               </select>
             </div>
@@ -1181,7 +1181,7 @@
               <ul>
                 <li><strong>Mẹo chụp chuẩn:</strong> Đặt phiếu trên mặt phẳng tối màu, đủ sáng đều (tránh bóng tay/điện thoại che mất ô tô), giữ điện thoại song song với mặt giấy và thấy trọn vẹn 4 ô vuông đen ở 4 góc.</li>
                 <li><strong>Không mở được Camera trực tiếp:</strong> Cần mở ứng dụng qua đường dẫn bảo mật (<code>https://</code>) và cấp quyền camera trong cài đặt trình duyệt. Bạn vẫn có thể chuyển sang tab <em>Tải ảnh</em> → <em>Chụp ảnh (Điện thoại)</em>.</li>
-                <li><strong>Khi có bản cập nhật mới:</strong> Bấm vào nhãn phiên bản (VD: <code>v2.16.0</code>) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và tải lại phiên bản mới nhất. Dữ liệu đã chấm không bị mất.</li>
+                <li><strong>Khi có bản cập nhật mới:</strong> Bấm vào nhãn phiên bản (VD: <code>v2.16.1</code>) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và tải lại phiên bản mới nhất. Dữ liệu đã chấm không bị mất.</li>
               </ul>
             </div>
           </details>
