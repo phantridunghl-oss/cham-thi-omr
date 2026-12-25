@@ -64,8 +64,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.15.1';
-export const APP_VERSION_LABEL = 'v2.15.1';
+export const APP_VERSION = 'v2.16.0';
+export const APP_VERSION_LABEL = 'v2.16.0';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -172,6 +172,96 @@ async function deleteSheetImage(id) {
 }
 
 let activeScoreFilter = 'all';
+let activeScoreClassFilter = '__all__';
+
+function normClassKey(cls) {
+  return String(cls || '').trim().toLowerCase();
+}
+
+function rosterEntryKey(className, sbd) {
+  return `${normClassKey(className)}::${String(sbd || '').trim()}`;
+}
+
+function getExamClassList(exam) {
+  if (!exam) return [];
+  const map = new Map();
+  const add = (raw) => {
+    const clean = String(raw || '').trim();
+    if (!clean) return;
+    const k = normClassKey(clean);
+    if (!map.has(k)) map.set(k, clean);
+  };
+  (exam.classes || []).forEach(add);
+  (exam.roster || []).forEach((st) => add(st.className));
+  (exam.results || []).forEach((r) => add(r.className));
+  add(exam.activeClass);
+  return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
+}
+
+function getClassFilteredResults(exam) {
+  const results = exam?.results || [];
+  if (activeScoreClassFilter === '__all__') return results;
+  if (activeScoreClassFilter === '__unassigned__') {
+    return results.filter((r) => !String(r.className || '').trim());
+  }
+  const target = normClassKey(activeScoreClassFilter);
+  return results.filter((r) => normClassKey(r.className) === target);
+}
+
+function getActiveScoreClassLabel() {
+  if (activeScoreClassFilter === '__all__') return '';
+  if (activeScoreClassFilter === '__unassigned__') return 'Chưa phân lớp';
+  return activeScoreClassFilter;
+}
+
+function renderGradeClassBar(exam) {
+  const sel = document.getElementById('grade-class-select');
+  const badge = document.getElementById('grade-class-badge');
+  const datalist = document.getElementById('class-options-datalist');
+  if (!exam) return;
+
+  const classes = getExamClassList(exam);
+  const current = String(exam.activeClass || '').trim();
+
+  if (sel) {
+    sel.innerHTML = [
+      `<option value="">— Không chọn lớp (chung) —</option>`,
+      ...classes.map((c) => `<option value="${escapeHtml(c)}">Lớp ${escapeHtml(c)}</option>`)
+    ].join('');
+    sel.value = classes.find((c) => normClassKey(c) === normClassKey(current)) || '';
+  }
+
+  if (datalist) {
+    datalist.innerHTML = classes.map((c) => `<option value="${escapeHtml(c)}"></option>`).join('');
+  }
+
+  if (badge) {
+    const results = exam.results || [];
+    if (current) {
+      const k = normClassKey(current);
+      const clsResults = results.filter((r) => normClassKey(r.className) === k);
+      const clsRoster = (exam.roster || []).filter((st) => normClassKey(st.className) === k);
+      badge.textContent = clsRoster.length
+        ? `Lớp ${current}: đã chấm ${clsResults.length}/${clsRoster.length} bài`
+        : `Lớp ${current}: đã chấm ${clsResults.length} bài`;
+    } else {
+      badge.textContent = classes.length
+        ? `Đang chấm chung (${results.length} bài) • Chọn lớp để tách trùng SBD`
+        : 'Thêm/chọn lớp trước khi chấm nhiều lớp có trùng SBD';
+    }
+  }
+}
+
+function updateViewerNameDatalist(exam, className = '') {
+  const dl = document.getElementById('student-name-datalist');
+  if (!dl || !exam) return;
+  const k = normClassKey(className);
+  const pool = k
+    ? (exam.roster || []).filter((st) => normClassKey(st.className) === k)
+    : (exam.roster || []);
+  const names = [...new Set(pool.map((st) => String(st.name || '').trim()).filter(Boolean))];
+  dl.innerHTML = names.map((n) => `<option value="${escapeHtml(n)}"></option>`).join('');
+}
 let activeResultId = null;
 
 // Debug Grid
@@ -262,18 +352,27 @@ function updateScanCount() {
   const exam = getActiveExam();
   const results = exam?.results || [];
   const norm = (s) => String(s || '').trim().replace(/^0+/, '');
-  const done = new Set(results.map((r) => norm(r.sbd)));
+  const doneByClsSbd = new Set(results.filter((r) => norm(r.sbd)).map((r) => `${normClassKey(r.className)}::${norm(r.sbd)}`));
+  const countByCls = new Map();
+  results.forEach((r) => {
+    const k = String(r.className || '').trim() || 'Chung';
+    countByCls.set(k, (countByCls.get(k) || 0) + 1);
+  });
   const classes = new Map();
   (exam?.roster || []).forEach((st) => {
-    const key = st.className || 'Cả lớp';
+    const key = String(st.className || '').trim() || 'Cả lớp';
     const c = classes.get(key) || { done: 0, total: 0 };
     c.total++;
-    if (done.has(norm(st.sbd))) c.done++;
+    if (doneByClsSbd.has(`${normClassKey(st.className)}::${norm(st.sbd)}`)) c.done++;
     classes.set(key, c);
   });
-  el.textContent = classes.size
-    ? `Đã chấm: ${[...classes].map(([k, c]) => `${k} ${c.done}/${c.total}`).join(', ')}`
-    : `Đã chấm: ${results.length} bài`;
+  if (classes.size) {
+    el.textContent = `Đã chấm: ${[...classes].map(([k, c]) => `${k} ${c.done}/${c.total}`).join(', ')}`;
+  } else if (countByCls.size > 1 || (countByCls.size === 1 && !countByCls.has('Chung'))) {
+    el.textContent = `Đã chấm: ${[...countByCls].map(([k, n]) => `${k}: ${n} bài`).join(', ')}`;
+  } else {
+    el.textContent = `Đã chấm: ${results.length} bài`;
+  }
 }
 
 function resolveDuplicate(choice) {
@@ -606,6 +705,7 @@ function renderAll() {
   renderExamConfig(exam);
   renderAnswerKeysSection(exam);
   renderRosterTable(exam);
+  renderGradeClassBar(exam);
   renderReviewQueue();
   renderScoresDashboard();
 }
@@ -1333,7 +1433,7 @@ function renderRosterTable(exam) {
     return;
   }
   tbody.innerHTML = filtered
-    .map((st) => `<tr class="hover:bg-slate-50/70"><td class="py-2.5 px-3 font-mono font-semibold text-slate-800">${escapeHtml(st.sbd)}</td><td class="py-2.5 px-3 text-slate-800">${escapeHtml(st.name)}</td><td class="py-2.5 px-3 text-slate-500">${escapeHtml(st.className || '')}</td><td class="py-2.5 px-3 text-right"><button type="button" data-del-sbd="${escapeHtml(st.sbd)}" class="text-xs text-rose-600 hover:underline">Xóa</button></td></tr>`)
+    .map((st) => `<tr class="hover:bg-slate-50/70"><td class="py-2.5 px-3 font-mono font-semibold text-slate-800">${escapeHtml(st.sbd)}</td><td class="py-2.5 px-3 text-slate-800">${escapeHtml(st.name)}</td><td class="py-2.5 px-3 text-slate-500">${escapeHtml(st.className || '')}</td><td class="py-2.5 px-3 text-right"><button type="button" data-del-sbd="${escapeHtml(st.sbd)}" data-del-class="${escapeHtml(st.className || '')}" class="text-xs text-rose-600 hover:underline">Xóa</button></td></tr>`)
     .join('');
 }
 
@@ -1346,12 +1446,16 @@ async function handleRosterFile(file) {
     if (!imported.length) {
       return showToast('Không tìm thấy học sinh nào. Hãy giữ 3 cột: SBD | Họ và tên | Lớp.');
     }
-    const mapBySbd = new Map((exam.roster || []).map((st) => [st.sbd, st]));
-    for (const st of imported) mapBySbd.set(st.sbd, st);
-    exam.roster = Array.from(mapBySbd.values()).sort((a, b) => a.sbd.localeCompare(b.sbd));
+    const mapByKey = new Map((exam.roster || []).map((st) => [rosterEntryKey(st.className, st.sbd), st]));
+    for (const st of imported) mapByKey.set(rosterEntryKey(st.className, st.sbd), st);
+    exam.roster = Array.from(mapByKey.values()).sort((a, b) =>
+      String(a.className || '').localeCompare(String(b.className || ''), 'vi', { numeric: true }) ||
+      String(a.sbd || '').localeCompare(String(b.sbd || ''), 'vi', { numeric: true })
+    );
     refreshAllDuplicateWarnings(exam);
     saveState();
     renderRosterTable(exam);
+    renderGradeClassBar(exam);
     renderScoresDashboard();
     showToast(`Đã nhập/cập nhật ${imported.length} thí sinh từ tệp ${file.name}.`);
   } catch (err) {
@@ -1366,7 +1470,7 @@ function handleImportRoster() {
   const raw = document.getElementById('roster-paste-input').value.trim();
   if (!raw) return showToast('Vui lòng dán danh sách thí sinh vào khung trước khi nhập.');
 
-  const mapBySbd = new Map((exam.roster || []).map((st) => [st.sbd, st]));
+  const mapByKey = new Map((exam.roster || []).map((st) => [rosterEntryKey(st.className, st.sbd), st]));
   let added = 0;
   raw.split(/\r?\n/).forEach((line) => {
     const trimmed = line.trim();
@@ -1376,15 +1480,19 @@ function handleImportRoster() {
     const name = (parts[1] || '').trim();
     const className = (parts[2] || '').trim();
     if (!sbd || /^sbd$/i.test(sbd)) return;
-    mapBySbd.set(sbd, { sbd, name: name || '(Chưa rõ tên)', className });
+    mapByKey.set(rosterEntryKey(className, sbd), { sbd, name: name || '(Chưa rõ tên)', className });
     added++;
   });
 
-  exam.roster = Array.from(mapBySbd.values()).sort((a, b) => a.sbd.localeCompare(b.sbd));
+  exam.roster = Array.from(mapByKey.values()).sort((a, b) =>
+    String(a.className || '').localeCompare(String(b.className || ''), 'vi', { numeric: true }) ||
+    String(a.sbd || '').localeCompare(String(b.sbd || ''), 'vi', { numeric: true })
+  );
   refreshAllDuplicateWarnings(exam);
   saveState();
   document.getElementById('roster-paste-input').value = '';
   renderRosterTable(exam);
+  renderGradeClassBar(exam);
   renderScoresDashboard();
   showToast(`Đã nhập/cập nhật ${added} thí sinh.`);
 }
@@ -1393,13 +1501,26 @@ function handleImportRoster() {
 // 5. TAB 2: CHẤM BÀI OMR + CHẾ ĐỘ 1 MÃ ĐỀ + DEBUG GRID + CAMERA
 // ============================================================================
 
-function findStudentInfo(exam, sbd) {
+function findStudentInfo(exam, sbd, preferredClass = '') {
   const clean = String(sbd || '').trim();
-  if (!clean) return { name: 'Chưa rõ tên', className: '' };
-  const exact = (exam.roster || []).find((st) => st.sbd === clean);
-  if (exact) return { name: exact.name, className: exact.className || '' };
+  const prefCls = String(preferredClass || '').trim();
+  if (!clean) return { name: 'Chưa rõ tên', className: prefCls };
+  const roster = exam.roster || [];
   const stripped = clean.replace(/^0+/, '');
-  const loose = (exam.roster || []).find((st) => st.sbd.replace(/^0+/, '') === stripped);
+
+  if (prefCls) {
+    const prefKey = normClassKey(prefCls);
+    const sameClass = roster.filter((st) => normClassKey(st.className) === prefKey);
+    const exactCls = sameClass.find((st) => st.sbd === clean);
+    if (exactCls) return { name: exactCls.name, className: exactCls.className || prefCls };
+    const looseCls = sameClass.find((st) => st.sbd.replace(/^0+/, '') === stripped);
+    if (looseCls) return { name: looseCls.name, className: looseCls.className || prefCls };
+    return { name: 'Ngoài danh sách lớp', className: prefCls };
+  }
+
+  const exact = roster.find((st) => st.sbd === clean);
+  if (exact) return { name: exact.name, className: exact.className || '' };
+  const loose = roster.find((st) => st.sbd.replace(/^0+/, '') === stripped);
   return loose ? { name: loose.name, className: loose.className || '' } : { name: 'Ngoài danh sách lớp', className: '' };
 }
 
@@ -1414,29 +1535,32 @@ function recomputeRecord(exam, record) {
     { singleExamCodeMode: singleMode, fallbackExamCode: getActiveExamCode(exam) }
   );
 
-  const info = findStudentInfo(exam, record.sbd);
+  const targetClass = String(record.className || '').trim();
+  const info = findStudentInfo(exam, record.sbd, targetClass);
   record.status = graded.status;
   record.resolvedExamCode = graded.resolvedExamCode || record.examCode;
   if (singleMode && graded.resolvedExamCode) {
     record.examCode = graded.resolvedExamCode;
   }
-  record.status = graded.status;
-  record.resolvedExamCode = graded.resolvedExamCode || record.examCode;
   record.totalScore = graded.totalScore;
   record.maxScore = graded.maxScore;
   record.part1 = graded.part1;
   record.part2 = graded.part2;
   record.part3 = graded.part3;
-  record.studentName = info.name;
-  record.className = info.className;
+  record.className = targetClass || info.className || '';
+  record.studentName = String(record.manualStudentName || '').trim() || info.name;
 
   const smartWarnings = [];
   if (!singleMode && graded.status === 'MISSING_EXAM_CODE') {
     smartWarnings.push(`Sai mã đề: Mã đề "${record.examCode || 'trống'}" chưa có đáp án trong kỳ thi này — hãy sửa lại mã đề hoặc bổ sung đáp án.`);
   }
-  const dupCount = (exam.results || []).filter((r) => r.id !== record.id && r.sbd && r.sbd === record.sbd).length;
+  const recClsKey = normClassKey(record.className);
+  const dupCount = (exam.results || []).filter(
+    (r) => r.id !== record.id && r.sbd && r.sbd === record.sbd && normClassKey(r.className) === recClsKey
+  ).length;
   if (dupCount > 0) {
-    smartWarnings.push(`Trùng số báo danh: SBD "${record.sbd}" đã xuất hiện trong bảng điểm — vui lòng kiểm tra và xóa bản thừa.`);
+    const clsNote = record.className ? ` trong lớp ${record.className}` : '';
+    smartWarnings.push(`Trùng số báo danh: SBD "${record.sbd}" đã xuất hiện${clsNote} — hãy kiểm tra, xóa bản thừa hoặc đổi lớp nếu quét nhầm.`);
   }
   if (!record.fiducialsFound) {
     smartWarnings.push('Chưa nhận diện đủ 4 ô vuông định vị góc — hãy bật Lưới căn chỉnh để kiểm tra độ khớp tọa độ.');
@@ -1610,6 +1734,7 @@ async function applyManualCropAndGrade() {
       rotatedDegrees: omr.rotatedDegrees || 0,
       sbd: omr.sbd,
       examCode: omr.examCode,
+      className: existingRecordId ? (exam.results?.find((r) => r.id === existingRecordId)?.className ?? (exam.activeClass || '')) : (exam.activeClass || ''),
       answers: omr.answers,
       part3Cols: omr.part3Cols,
       doubleFlags: omr.doubleFlags,
@@ -1730,6 +1855,7 @@ async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', spea
     rotatedDegrees: omr.rotatedDegrees,
     sbd: omr.sbd,
     examCode: omr.examCode,
+    className: exam.activeClass || '',
     answers: omr.answers,
     part3Cols: omr.part3Cols,
     doubleFlags: omr.doubleFlags,
@@ -1745,6 +1871,7 @@ async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', spea
   saveState();
 
   activeResultId = record.id;
+  renderGradeClassBar(exam);
   renderReviewQueue();
   renderScoresDashboard();
   await openResultInViewer(record.id);
@@ -2078,9 +2205,14 @@ function handleAfterCameraGrade(record) {
   last.dataset.id = record.id;
   last.classList.remove('hidden');
 
-  // Chấm lại đúng tờ vừa rồi (kết quả y hệt) thì bỏ bản mới, không hỏi
-  const same = (getActiveExam()?.results || []).find((r) => r.id !== record.id && r.sbd === record.sbd
-    && r.examCode === record.examCode && JSON.stringify(r.answers) === JSON.stringify(record.answers));
+  // Chấm lại đúng tờ vừa rồi (cùng lớp, có SBD, kết quả y hệt) thì bỏ bản mới, không hỏi
+  const recClsKey = normClassKey(record.className);
+  const same = record.sbd
+    ? (getActiveExam()?.results || []).find(
+        (r) => r.id !== record.id && normClassKey(r.className) === recClsKey && r.sbd === record.sbd
+          && r.examCode === record.examCode && JSON.stringify(r.answers) === JSON.stringify(record.answers)
+      )
+    : null;
   if (same) {
     deleteResults([record.id]);
     showToast('Phiếu này đã chấm rồi, không lưu thêm.');
@@ -2090,13 +2222,14 @@ function handleAfterCameraGrade(record) {
 
   const sbd = String(record.sbd || '');
   const olds = sbd && !sbd.includes('?')
-    ? (getActiveExam()?.results || []).filter((r) => r.id !== record.id && r.sbd === record.sbd)
+    ? (getActiveExam()?.results || []).filter((r) => r.id !== record.id && r.sbd === record.sbd && normClassKey(r.className) === recClsKey)
     : [];
   if (!olds.length) return finishCameraGrade(record);
 
   dupPending = { record, oldIds: olds.map((r) => r.id) };
   cameraPaused = true;
-  document.getElementById('dup-text').textContent = `Số báo danh ${sbd} đã có trong bảng điểm (bản cũ: ${olds[0].totalScore} điểm, bản mới: ${record.totalScore} điểm). Bạn muốn giữ bản nào?`;
+  const clsLabel = record.className ? ` (lớp ${record.className})` : '';
+  document.getElementById('dup-text').textContent = `Số báo danh ${sbd}${clsLabel} đã có trong bảng điểm (bản cũ: ${olds[0].totalScore} điểm, bản mới: ${record.totalScore} điểm). Bạn muốn giữ bản nào?`;
   const box = document.getElementById('dup-prompt');
   box.classList.remove('hidden');
   box.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2181,6 +2314,14 @@ async function openResultInViewer(resultId) {
   document.getElementById('viewer-max-score').textContent = `/ ${record.maxScore}`;
   document.getElementById('viewer-edit-sbd').value = record.sbd || '';
   document.getElementById('viewer-edit-code').value = record.examCode || '';
+  const editClsEl = document.getElementById('viewer-edit-class');
+  if (editClsEl) editClsEl.value = record.className || '';
+  const editNameEl = document.getElementById('viewer-edit-name');
+  if (editNameEl) {
+    const autoBlankNames = ['Chưa rõ tên', 'Ngoài danh sách lớp'];
+    editNameEl.value = record.manualStudentName || (!autoBlankNames.includes(record.studentName) ? (record.studentName || '') : '');
+  }
+  updateViewerNameDatalist(exam, record.className || '');
 
   document.getElementById('viewer-section-breakdown').innerHTML = `
     <div class="flex flex-wrap justify-between gap-2"><span>Phần I (ABCD):</span><strong>${escapeHtml(record.part1.score)} đ (${escapeHtml(record.part1.correctCount)}/${escapeHtml(record.part1.activeCount)} câu)</strong></div>
@@ -2575,8 +2716,10 @@ function quickDeleteResults(kind) {
   const results = getActiveExam()?.results || [];
   const seen = new Set();
   const groups = {
-    dup: ['Xóa các bài quét trùng?', (r) => {
-      const key = JSON.stringify([r.sbd, r.examCode, r.answers]);
+    dup: ['Xóa các bài quét trùng SBD (cùng lớp)?', (r) => {
+      const sbd = String(r.sbd || '').trim();
+      if (!sbd) return false;
+      const key = JSON.stringify([normClassKey(r.className), sbd, r.examCode, r.answers]);
       const isDup = seen.has(key);
       seen.add(key);
       return isDup;
@@ -2613,6 +2756,12 @@ function renderScoresDashboard() {
   const analyticsGrid = document.getElementById('scores-analytics-grid');
   const tbody = document.getElementById('scores-table-body');
 
+  const classBar = document.getElementById('scores-class-bar');
+  const classSel = document.getElementById('scores-class-filter');
+  const classHint = document.getElementById('scores-class-scope-hint');
+  const compCard = document.getElementById('class-comparison-card');
+  const compBody = document.getElementById('class-comparison-body');
+
   if (results.length === 0) {
     shownResultIds = [];
     updateBulkBar();
@@ -2620,9 +2769,50 @@ function renderScoresDashboard() {
     wrapEl.classList.add('hidden');
     kpiGrid.classList.add('hidden');
     analyticsGrid.classList.add('hidden');
+    classBar?.classList.add('hidden');
+    compCard?.classList.add('hidden');
     document.getElementById('scores-filter-bar')?.classList.add('hidden');
     return;
   }
+
+  // Gom thống kê theo từng lớp để dựng bộ lọc và bảng so sánh
+  const classBuckets = new Map();
+  let unassignedCount = 0;
+  results.forEach((r) => {
+    const c = String(r.className || '').trim();
+    if (!c) {
+      unassignedCount++;
+      return;
+    }
+    const k = normClassKey(c);
+    if (!classBuckets.has(k)) classBuckets.set(k, { name: c, items: [] });
+    classBuckets.get(k).items.push(r);
+  });
+  const sortedClasses = Array.from(classBuckets.values()).sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
+
+  if (activeScoreClassFilter !== '__all__' && activeScoreClassFilter !== '__unassigned__') {
+    if (!classBuckets.has(normClassKey(activeScoreClassFilter))) activeScoreClassFilter = '__all__';
+  }
+  if (activeScoreClassFilter === '__unassigned__' && unassignedCount === 0) {
+    activeScoreClassFilter = '__all__';
+  }
+
+  if (classBar && classSel) {
+    classBar.classList.remove('hidden');
+    const opts = [`<option value="__all__">Tất cả các lớp (${results.length} bài)</option>`];
+    sortedClasses.forEach((b) => opts.push(`<option value="${escapeHtml(b.name)}">Lớp ${escapeHtml(b.name)} (${b.items.length} bài)</option>`));
+    if (unassignedCount > 0) opts.push(`<option value="__unassigned__">Chưa phân lớp (${unassignedCount} bài)</option>`);
+    classSel.innerHTML = opts.join('');
+    classSel.value = activeScoreClassFilter;
+    if (classHint) {
+      const lbl = getActiveScoreClassLabel();
+      classHint.textContent = lbl
+        ? `Đang thống kê & xuất riêng cho: ${activeScoreClassFilter === '__unassigned__' ? lbl : `Lớp ${lbl}`}`
+        : 'Thống kê, báo cáo Zalo, Excel và gói ảnh .zip đang tính chung toàn kỳ thi.';
+    }
+  }
+
+  const classResults = getClassFilteredResults(exam);
 
   emptyEl.classList.add('hidden');
   wrapEl.classList.remove('hidden');
@@ -2631,22 +2821,50 @@ function renderScoresDashboard() {
 
   const tpl = getTemplate(exam.templateId);
   const maxScore = calculateMaxScore(exam.scoringConfig, tpl).total || 10;
-  const scores = results.map((r) => Number(r.totalScore) || 0);
-  const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
+  const scores = classResults.map((r) => Number(r.totalScore) || 0);
+  const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
 
-  document.getElementById('kpi-count').textContent = results.length;
+  document.getElementById('kpi-count').textContent = classResults.length;
   document.getElementById('kpi-avg').textContent = avg.toFixed(2);
-  document.getElementById('kpi-minmax').textContent = `${Math.max(...scores)} / ${Math.min(...scores)}`;
-  document.getElementById('kpi-pass').textContent = `${Math.round((scores.filter((s) => s >= maxScore * 0.5).length / results.length) * 100)}%`;
+  document.getElementById('kpi-minmax').textContent = scores.length ? `${Math.max(...scores)} / ${Math.min(...scores)}` : '0 / 0';
+  document.getElementById('kpi-pass').textContent = scores.length
+    ? `${Math.round((scores.filter((s) => s >= maxScore * 0.5).length / scores.length) * 100)}%`
+    : '0%';
 
-  drawScoreDistributionChart(results, maxScore);
-  renderQuestionErrorAnalysis(results);
+  drawScoreDistributionChart(classResults, maxScore);
+  renderQuestionErrorAnalysis(classResults);
+
+  // Bảng so sánh nhanh giữa các lớp khi đang xem "Tất cả các lớp" và có >= 2 nhóm lớp
+  const allBuckets = [...sortedClasses];
+  if (unassignedCount > 0) {
+    allBuckets.push({ name: 'Chưa phân lớp', filterVal: '__unassigned__', items: results.filter((r) => !String(r.className || '').trim()) });
+  }
+  if (compCard && compBody && activeScoreClassFilter === '__all__' && allBuckets.length >= 2) {
+    compCard.classList.remove('hidden');
+    compBody.innerHTML = allBuckets.map((b) => {
+      const sc = b.items.map((r) => Number(r.totalScore) || 0);
+      const bAvg = (sc.reduce((a, x) => a + x, 0) / sc.length).toFixed(2);
+      const passPct = Math.round((sc.filter((s) => s >= maxScore * 0.5).length / sc.length) * 100);
+      const warnCnt = b.items.filter((r) => r.needsReview).length;
+      const fVal = b.filterVal || b.name;
+      return `<tr data-pick-class="${escapeHtml(fVal)}" class="cursor-pointer hover:bg-brand-50/60 transition">
+        <td class="py-2 px-3 font-bold text-slate-800">${escapeHtml(b.filterVal ? b.name : `Lớp ${b.name}`)}</td>
+        <td class="py-2 px-3 text-right font-mono">${b.items.length}</td>
+        <td class="py-2 px-3 text-right font-bold text-brand-700">${bAvg}</td>
+        <td class="py-2 px-3 text-right font-mono">${Math.max(...sc)} / ${Math.min(...sc)}</td>
+        <td class="py-2 px-3 text-right font-semibold text-emerald-700">${passPct}%</td>
+        <td class="py-2 px-3 text-right ${warnCnt ? 'font-bold text-rose-600' : 'text-slate-400'}">${warnCnt}</td>
+      </tr>`;
+    }).join('');
+  } else {
+    compCard?.classList.add('hidden');
+  }
 
   const filterBar = document.getElementById('scores-filter-bar');
   const filterCountEl = document.getElementById('scores-filter-count');
   if (filterBar) filterBar.classList.remove('hidden');
 
-  const filtered = results.filter((r) => {
+  const filtered = classResults.filter((r) => {
     const sc = Number(r.totalScore) || 0;
     if (activeScoreFilter === 'below5') return sc < 5;
     if (activeScoreFilter === 'good8') return sc >= 8;
@@ -2669,7 +2887,7 @@ function renderScoresDashboard() {
   updateBulkBar();
 
   if (filterCountEl) {
-    filterCountEl.textContent = `Hiển thị ${filtered.length}/${results.length} bài`;
+    filterCountEl.textContent = `Hiển thị ${filtered.length}/${classResults.length} bài`;
   }
 
   if (filtered.length === 0) {
@@ -2703,9 +2921,9 @@ function renderScoresDashboard() {
 
 async function copyZaloQuickReport() {
   const exam = getActiveExam();
-  const results = exam?.results || [];
+  const results = getClassFilteredResults(exam);
   if (!exam || results.length === 0) {
-    return showToast('Chưa có bài chấm nào để tạo báo cáo.');
+    return showToast('Chưa có bài chấm nào trong nhóm đang chọn để tạo báo cáo.');
   }
 
   const tpl = getTemplate(exam.templateId);
@@ -2735,9 +2953,12 @@ async function copyZaloQuickReport() {
   const fmtStudent = (r) => [r.sbd, r.studentName].filter(Boolean).join(' - ') || 'Chưa rõ';
   const subjectPart = exam.subject ? ` (${exam.subject})` : '';
 
+  const clsLbl = getActiveScoreClassLabel();
+  const clsLine = clsLbl ? `• Lớp: ${clsLbl}` : null;
   const reportText = [
     `📊 BÁO CÁO KẾT QUẢ CHẤM THI OMR`,
     `• Kỳ thi: ${exam.name}${subjectPart}`,
+    ...(clsLine ? [clsLine] : []),
     `• Sĩ số đã chấm: ${total} bài${errorCount > 0 ? ` (Cần kiểm tra: ${errorCount})` : ''}`,
     `• Điểm trung bình: ${avg} / ${maxScore}`,
     `• Điểm cao nhất: ${maxRec.totalScore}đ (${fmtStudent(maxRec)})`,
@@ -2828,7 +3049,8 @@ function handleImportPracticeKeyFile(file) {
 
 function exportScoresToCSV() {
   const exam = getActiveExam();
-  if (!exam || !(exam.results || []).length) return showToast('Chưa có bài chấm nào để xuất báo cáo Excel (CSV).');
+  const exportRows = getClassFilteredResults(exam);
+  if (!exam || !exportRows.length) return showToast('Chưa có bài chấm nào trong lớp đang chọn để xuất báo cáo Excel (CSV).');
 
   const csvCell = (v, preserveLeadingZero = false) => {
     let s = String(v ?? '');
@@ -2841,7 +3063,7 @@ function exportScoresToCSV() {
     return '"' + s.replace(/"/g, '""') + '"';
   };
   const headers = ['STT', 'SBD', 'Họ và tên', 'Lớp', 'Mã đề', 'Điểm Phần I', 'Điểm Phần II', 'Điểm Phần III', 'Tổng điểm', 'Trạng thái', 'Cảnh báo'];
-  const rows = exam.results.map((r, idx) => [
+  const rows = exportRows.map((r, idx) => [
     idx + 1, r.sbd, r.studentName || '', r.className || '', r.examCode,
     r.part1.score, r.part2.score, r.part3.score, r.totalScore,
     r.needsReview ? 'Cần kiểm tra' : 'Hợp lệ',
@@ -2854,7 +3076,8 @@ function exportScoresToCSV() {
   ];
   const csvContent = '\uFEFF' + csvLines.join('\r\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  downloadBlob(blob, `${sanitizeFileSegment(exam.name, 'bang_diem')}.csv`);
+  const clsSuffix = getActiveScoreClassLabel() ? `_${sanitizeFileSegment(getActiveScoreClassLabel(), 'lop')}` : '';
+  downloadBlob(blob, `${sanitizeFileSegment(exam.name, 'bang_diem')}${clsSuffix}.csv`);
   showToast('Đã xuất báo cáo bảng điểm (.csv) — bạn có thể mở trực tiếp bằng Excel.');
 }
 
@@ -2864,7 +3087,8 @@ function exportScoresToCSV() {
  */
 async function exportGradedImagesZip() {
   const exam = getActiveExam();
-  if (!exam || !(exam.results || []).length) return showToast('Chưa có bài chấm nào để tải ảnh.');
+  const zipResults = getClassFilteredResults(exam);
+  if (!exam || !zipResults.length) return showToast('Chưa có bài chấm nào trong lớp đang chọn để tải ảnh.');
   if (typeof window.JSZip === 'undefined') return showToast('Chức năng nén gói ảnh (.zip) chưa sẵn sàng. Vui lòng kiểm tra kết nối mạng và tải lại trang.');
 
   const zip = new window.JSZip();
@@ -2873,7 +3097,7 @@ async function exportGradedImagesZip() {
   let count = 0;
 
   showToast('Đang tạo gói ảnh phiếu trả bài (.zip), vui lòng chờ trong giây lát...');
-  for (const r of exam.results) {
+  for (const r of zipResults) {
     const dataUrl = await getSheetImage(r.id);
     if (!dataUrl) continue;
     const blob = await renderGradedSheetToBlob(
@@ -2900,7 +3124,8 @@ async function exportGradedImagesZip() {
   if (count === 0) return showToast('Chưa có ảnh phiếu trả lời nào được lưu trên thiết bị để nén.');
 
   const zipBlob = await zip.generateAsync({ type: 'blob' });
-  downloadBlob(zipBlob, `tra-bai-${sanitizeFileSegment(exam.name, 'ky-thi')}.zip`);
+  const clsSuffix = getActiveScoreClassLabel() ? `-${sanitizeFileSegment(getActiveScoreClassLabel(), 'lop')}` : '';
+  downloadBlob(zipBlob, `tra-bai-${sanitizeFileSegment(exam.name, 'ky-thi')}${clsSuffix}.zip`);
   showToast(`Đã tải xuống ${count} ảnh phiếu trả bài cá nhân (.zip).`);
 }
 
@@ -3356,9 +3581,13 @@ function bindEvents() {
     if (!delBtn) return;
     const exam = getActiveExam();
     if (!exam) return;
-    exam.roster = exam.roster.filter((st) => st.sbd !== delBtn.dataset.delSbd);
+    const targetKey = rosterEntryKey(delBtn.dataset.delClass || '', delBtn.dataset.delSbd || '');
+    exam.roster = exam.roster.filter((st) => rosterEntryKey(st.className, st.sbd) !== targetKey);
+    refreshAllDuplicateWarnings(exam);
     saveState();
     renderRosterTable(exam);
+    renderGradeClassBar(exam);
+    renderScoresDashboard();
   });
 
   // Tab 2
@@ -3502,6 +3731,44 @@ function bindEvents() {
     showToast(`Đã chấm lại theo tọa độ mới: ${record.totalScore}/${record.maxScore} điểm.`);
   });
 
+  // Thanh chọn / thêm lớp đang chấm ở Tab 2
+  document.getElementById('grade-class-select')?.addEventListener('change', (e) => {
+    const exam = getActiveExam();
+    if (!exam) return;
+    exam.activeClass = e.target.value.trim();
+    saveState();
+    renderGradeClassBar(exam);
+    showToast(exam.activeClass ? `Đang chấm cho lớp ${exam.activeClass}` : 'Đã chuyển sang chế độ chấm chung (không phân lớp)');
+  });
+  document.getElementById('btn-add-grade-class')?.addEventListener('click', () => {
+    const exam = getActiveExam();
+    if (!exam) return;
+    const raw = prompt('Nhập tên lớp mới (VD: 10A1, 10A6):', '');
+    if (raw == null) return;
+    const cls = raw.trim();
+    if (!cls) return;
+    exam.classes = exam.classes || [];
+    if (!exam.classes.some((c) => normClassKey(c) === normClassKey(cls))) {
+      exam.classes.push(cls);
+    }
+    exam.activeClass = cls;
+    saveState();
+    renderGradeClassBar(exam);
+    showToast(`Đã thêm và chuyển sang lớp ${cls}.`);
+  });
+
+  // Lọc lớp và bấm dòng so sánh ở Tab 4
+  document.getElementById('scores-class-filter')?.addEventListener('change', (e) => {
+    activeScoreClassFilter = e.target.value || '__all__';
+    renderScoresDashboard();
+  });
+  document.getElementById('class-comparison-body')?.addEventListener('click', (e) => {
+    const row = e.target.closest('tr[data-pick-class]');
+    if (!row) return;
+    activeScoreClassFilter = row.dataset.pickClass || '__all__';
+    renderScoresDashboard();
+  });
+
   const handleManualHeaderEdit = async () => {
     const exam = getActiveExam();
     if (!exam || !activeResultId) return;
@@ -3509,13 +3776,31 @@ function bindEvents() {
     if (!record) return;
     record.sbd = document.getElementById('viewer-edit-sbd').value.trim();
     record.examCode = document.getElementById('viewer-edit-code').value.trim();
+    const newCls = (document.getElementById('viewer-edit-class')?.value || '').trim();
+    record.className = newCls;
+    if (newCls) {
+      exam.classes = exam.classes || [];
+      if (!exam.classes.some((c) => normClassKey(c) === normClassKey(newCls))) {
+        exam.classes.push(newCls);
+      }
+    }
+    const newName = (document.getElementById('viewer-edit-name')?.value || '').trim();
+    const autoInfo = findStudentInfo(exam, record.sbd, record.className);
+    if (newName && newName !== autoInfo.name) {
+      record.manualStudentName = newName;
+    } else if (!newName) {
+      delete record.manualStudentName;
+    }
     refreshAllDuplicateWarnings(exam);
     saveState();
+    renderGradeClassBar(exam);
     renderScoresDashboard();
     await openResultInViewer(record.id);
   };
   document.getElementById('viewer-edit-sbd')?.addEventListener('change', handleManualHeaderEdit);
   document.getElementById('viewer-edit-code')?.addEventListener('change', handleManualHeaderEdit);
+  document.getElementById('viewer-edit-class')?.addEventListener('change', handleManualHeaderEdit);
+  document.getElementById('viewer-edit-name')?.addEventListener('change', handleManualHeaderEdit);
 
   document.getElementById('btn-delete-active-result')?.addEventListener('click', () => {
     const exam = getActiveExam();

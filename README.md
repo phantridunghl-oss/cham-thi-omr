@@ -1,4 +1,4 @@
-# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.15.1
+# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.16.0
 
 Ứng dụng web tiến bộ (PWA) chấm phiếu trả lời trắc nghiệm **thuần JavaScript + HTML5 Canvas 2D**, hoạt động **100% ngoại tuyến** trên điện thoại và máy tính, không cần máy chủ, dữ liệu lưu riêng tư ngay trên thiết bị.
 
@@ -65,13 +65,13 @@ Bấm **Tải mẫu Excel (.xlsx)**, **Tải mẫu Word (.docx)** hoặc **Mẫu
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_15_0.ps1"
 ```
-3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.14.2`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.15.1` mới nhất (dữ liệu đã chấm không bị mất).
+3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.14.2`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.16.0` mới nhất (dữ liệu đã chấm không bị mất).
 
 ---
 
 ## Lịch sử phiên bản gần đây
 
-- **v2.15.1:** Thêm xuất file mẫu đáp án 4 mã đề (`.xlsx`, `.docx`, `.csv`); thêm nhập file & xuất file mẫu danh sách học sinh (`.xlsx`, `.docx`, `.csv`); cập nhật hướng dẫn trong app và `README.md`.
+- **v2.16.0:** Thêm xuất file mẫu đáp án 4 mã đề (`.xlsx`, `.docx`, `.csv`); thêm nhập file & xuất file mẫu danh sách học sinh (`.xlsx`, `.docx`, `.csv`); cập nhật hướng dẫn trong app và `README.md`.
 - **v2.14.2:** Thêm mẫu phiếu chuẩn **QM 2025 - A4 (12–4–6 / 12–2–4)**; cải tiến bắt 4 góc định vị cho ô tách đôi (`||`) và vùng bóng đổ/viền khung ngoài.
 - **v2.14.1:** Hiển thị thêm tổng số ý đúng ở Phần II Đúng/Sai.
 - **v2.14.0:** Hỗ trợ nhập file đáp án Word (`.docx`) và tự chuẩn hóa mã đề 4 chữ số.
@@ -79,6 +79,12 @@ powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_15_0.ps
 - **v2.12.0 – v2.12.1:** Chuẩn hóa xuất in PDF/Word/PNG giống phiếu thật cho toàn bộ mẫu có sẵn và nắn thẳng tọa độ lưới.
 
 
-### Cập nhật v2.15.1
+### Cập nhật v2.16.0
 - Bổ sung vòng tròn màu vàng chỉ đáp án đúng và nhãn `ĐA:` ngay phía trên các câu Phần III khi học sinh tô sai hoặc bỏ trống.
 - Nâng cấp lõi nhận diện OMR: căn chỉnh lưới ô tròn mịn từng 1px (2 bước thô → mịn) và kết hợp phân tích độ tối lõi xám để đọc tốt hơn bút chì tô mờ, phiếu bị bóng tối mà vẫn chống nhận nhầm vết tẩy.
+
+
+### Cập nhật v2.16.0
+- **Chấm nhiều lớp trong cùng kỳ thi:** Thêm thanh chọn/thêm **Lớp đang chấm** ngay tại tab Chấm điểm; kiểm tra trùng SBD theo từng lớp (`Lớp + SBD`) và hỗ trợ danh sách nhiều lớp trùng SBD không ghi đè nhau.
+- **Hỗ trợ bài kiểm tra thường xuyên không SBD:** Thêm ô đổi **Lớp** và nhập/chọn nhanh **Họ và tên** ngay trong khung chi tiết bài chấm; không báo trùng khi trống SBD.
+- **Thống kê & xuất theo lớp ở Bảng điểm:** Lọc toàn bộ KPI, biểu đồ phổ điểm, câu sai nhiều, bảng so sánh giữa các lớp, báo cáo nhanh Zalo, xuất Excel (CSV) và xuất gói ảnh trả bài (`.zip`) theo từng lớp riêng biệt.
