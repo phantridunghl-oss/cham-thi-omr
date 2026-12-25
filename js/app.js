@@ -64,8 +64,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportScoresXlsx } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.29.0';
-export const APP_VERSION_LABEL = 'v2.29.0';
+export const APP_VERSION = 'v2.29.1';
+export const APP_VERSION_LABEL = 'v2.29.1';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -2593,8 +2593,32 @@ function resumeCameraScan() {
   resetCameraIdleTimer();
   cameraPaused = false;
   stableStartTime = null;
-  document.getElementById('btn-resume-scan').classList.add('hidden');
-  document.getElementById('scan-mode-camera').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('btn-resume-scan')?.classList.add('hidden');
+  const video = document.getElementById('camera-video');
+  if (video && video.paused && cameraStream) video.play().catch(() => {});
+  if (cameraStream && !cameraLoopRaf) runCameraDetectionLoop();
+  document.getElementById('scan-mode-camera')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function resumeCameraAfterViewerClosed(deletedIds = []) {
+  const lastBtn = document.getElementById('btn-last-result');
+  if (lastBtn && (!deletedIds.length || deletedIds.includes(lastBtn.dataset.id))) {
+    lastBtn.classList.add('hidden');
+    delete lastBtn.dataset.id;
+  }
+  if (!cameraStream) return;
+  cameraPaused = false;
+  waitForSheetRemoval = false;
+  sheetGoneSince = null;
+  stableStartTime = null;
+  lastStableCorners = null;
+  autoCaptureCooldownUntil = performance.now() + 800;
+  document.getElementById('btn-resume-scan')?.classList.add('hidden');
+  resetCameraIdleTimer();
+  const video = document.getElementById('camera-video');
+  if (video && video.paused) video.play().catch(() => {});
+  if (!cameraLoopRaf) runCameraDetectionLoop();
+  document.getElementById('scan-mode-camera')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function renderReviewQueue() {
@@ -3091,6 +3115,8 @@ function deleteResults(ids, question) {
   if (target.has(activeResultId)) {
     activeResultId = null;
     document.getElementById('graded-viewer-card').classList.add('hidden');
+    stopVietnameseSpeech();
+    resumeCameraAfterViewerClosed([...target]);
   }
   refreshAfterResultsChange(exam);
   showToast(`Đã xóa ${items.length} bài. Bấm Hoàn tác nếu xóa nhầm.`);
@@ -4314,15 +4340,18 @@ function bindEvents() {
     const exam = getActiveExam();
     if (!exam || !activeResultId) return;
     if (!confirm('Xóa bài chấm này khỏi bảng điểm?')) return;
-    exam.results = (exam.results || []).filter((r) => r.id !== activeResultId);
-    deleteSheetImage(activeResultId);
+    const deletedId = activeResultId;
+    exam.results = (exam.results || []).filter((r) => r.id !== deletedId);
+    deleteSheetImage(deletedId);
     activeResultId = null;
+    stopVietnameseSpeech();
     refreshAllDuplicateWarnings(exam);
     saveState();
     document.getElementById('graded-viewer-card').classList.add('hidden');
     renderReviewQueue();
     renderScoresDashboard();
-    showToast('Đã xóa bài chấm.');
+    resumeCameraAfterViewerClosed([deletedId]);
+    showToast('Đã xóa bài chấm — camera đã sẵn sàng quét tiếp.');
   });
 
   // Tab 3: Template Builder (v2.4.0 Export/Import + Multi-page PDF + Auto-Detect + 4-Corner Flatten)
