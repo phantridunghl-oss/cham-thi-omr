@@ -64,8 +64,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.22.0';
-export const APP_VERSION_LABEL = 'v2.22.0';
+export const APP_VERSION = 'v2.23.0';
+export const APP_VERSION_LABEL = 'v2.23.0';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -606,15 +606,52 @@ function wrongAnswerSentences(record, withKey) {
   return out.length ? out : ['Không sai câu nào.'];
 }
 
+const SPEECH_RATE_KEY = 'omr_speech_rate';
+const SPEECH_RATE_MIN = 0.5;
+const SPEECH_RATE_MAX = 2.0;
+const SPEECH_RATE_STEP = 0.1;
+
+function clampSpeechRate(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return 1;
+  const stepped = Math.round(n * 10) / 10;
+  return Math.min(SPEECH_RATE_MAX, Math.max(SPEECH_RATE_MIN, stepped));
+}
+
+function getSpeechRate() {
+  try {
+    const raw = localStorage.getItem(SPEECH_RATE_KEY);
+    if (raw != null && raw !== '') return clampSpeechRate(raw);
+  } catch {}
+  return 1;
+}
+
+function renderSpeechRateUI(rate = getSpeechRate()) {
+  const labelBtn = document.getElementById('btn-read-rate-reset');
+  const downBtn = document.getElementById('btn-read-rate-down');
+  const upBtn = document.getElementById('btn-read-rate-up');
+  if (labelBtn) labelBtn.textContent = `${rate.toFixed(1)}x`;
+  if (downBtn) downBtn.disabled = rate <= SPEECH_RATE_MIN + 1e-6;
+  if (upBtn) upBtn.disabled = rate >= SPEECH_RATE_MAX - 1e-6;
+}
+
+function setSpeechRate(val) {
+  const rate = clampSpeechRate(val);
+  try { localStorage.setItem(SPEECH_RATE_KEY, rate.toFixed(1)); } catch {}
+  renderSpeechRateUI(rate);
+  return rate;
+}
+
 function sayVietnamese(texts) {
   if (!('speechSynthesis' in window)) return showToast('Thiết bị này không hỗ trợ đọc giọng nói.');
   try {
     window.speechSynthesis.cancel();
+    const rate = getSpeechRate();
     // Tách từng phần để trình duyệt không cắt ngang câu đọc dài
     for (const text of texts) {
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'vi-VN';
-      utter.rate = 1;
+      utter.rate = rate;
       window.speechSynthesis.speak(utter);
     }
   } catch {}
@@ -3844,6 +3881,17 @@ function bindEvents() {
     readWrongAnswers(record);
   });
   document.getElementById('btn-read-stop')?.addEventListener('click', () => window.speechSynthesis?.cancel());
+  renderSpeechRateUI();
+  document.getElementById('btn-read-rate-down')?.addEventListener('click', () => {
+    setSpeechRate(getSpeechRate() - SPEECH_RATE_STEP);
+  });
+  document.getElementById('btn-read-rate-up')?.addEventListener('click', () => {
+    setSpeechRate(getSpeechRate() + SPEECH_RATE_STEP);
+  });
+  document.getElementById('btn-read-rate-reset')?.addEventListener('click', () => {
+    setSpeechRate(1);
+    showToast('Đã đặt tốc độ đọc về mặc định 1.0x');
+  });
 
   // Thanh chọn / thêm lớp đang chấm ở Tab 2
   document.getElementById('grade-class-select')?.addEventListener('change', (e) => {
