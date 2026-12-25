@@ -64,8 +64,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportScoresXlsx } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.28.0';
-export const APP_VERSION_LABEL = 'v2.28.0';
+export const APP_VERSION = 'v2.29.0';
+export const APP_VERSION_LABEL = 'v2.29.0';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -832,18 +832,27 @@ function speakScoreVietnamese(record) {
   if (!voiceEnabled && !readWrong) return;
   if (voiceEnabled) playBeep(record.needsReview);
   const items = [];
+  if (record.status === 'MISSING_EXAM_CODE') {
+    if (voiceEnabled) {
+      items.push({ text: `Cảnh báo, sai mã đề ${record.examCode || 'trống'}.`, pauseAfter: 0 });
+    }
+    if (items.length) sayVietnamese(items);
+    return;
+  }
+  if (readWrong) {
+    const wrongItems = wrongAnswerSentences(record, document.getElementById('toggle-read-key')?.checked);
+    if (voiceEnabled && wrongItems.length) {
+      wrongItems[wrongItems.length - 1] = {
+        ...wrongItems[wrongItems.length - 1],
+        pauseAfter: Math.max(750, wrongItems[wrongItems.length - 1].pauseAfter || 0)
+      };
+    }
+    items.push(...wrongItems);
+  }
   if (voiceEnabled) {
     const scoreStr = String(record.totalScore).replace('.', ' phẩy ');
     const who = record.sbd ? `Số báo danh ${record.sbd.split('').join(' ')}, đạt` : 'Đạt';
-    items.push({
-      text: record.status === 'MISSING_EXAM_CODE'
-        ? `Cảnh báo, sai mã đề ${record.examCode || 'trống'}.`
-        : `${who} ${scoreStr} điểm.`,
-      pauseAfter: 750
-    });
-  }
-  if (readWrong && record.status !== 'MISSING_EXAM_CODE') {
-    items.push(...wrongAnswerSentences(record, document.getElementById('toggle-read-key')?.checked));
+    items.push({ text: `${who} ${scoreStr} điểm.`, pauseAfter: 0 });
   }
   if (items.length) sayVietnamese(items);
 }
@@ -4166,10 +4175,10 @@ function bindEvents() {
   });
   document.getElementById('btn-read-rate-test')?.addEventListener('click', () => {
     sayVietnamese([
-      { text: 'Đạt 8 phẩy 5 điểm.', pauseAfter: 750 },
       { text: 'Phần một.', pauseAfter: 420 },
       { text: 'Câu 3, A.', pauseAfter: 700 },
-      { text: 'Câu 7, C.', pauseAfter: 0 }
+      { text: 'Câu 7, C.', pauseAfter: 750 },
+      { text: 'Đạt 8 phẩy 5 điểm.', pauseAfter: 0 }
     ]);
   });
   populateSpeechVoiceSelect();
