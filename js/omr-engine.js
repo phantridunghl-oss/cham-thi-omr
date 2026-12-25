@@ -286,6 +286,111 @@ function findCornerCandidates(imageData) {
     prev.every((p, k) => Math.hypot(p.x - set[k].x, p.y - set[k].y) <= near)));
 }
 
+/** Khớp đường thẳng v = m*u + c, bỏ qua các điểm lạc (góc đứt, chữ dính vào khung). */
+function fitLine(points) {
+  points.sort((a, b) => a[0] - b[0]);
+  const n = points.length;
+  let best = [];
+  for (let k = 0; k < 120; k++) {
+    const [u1, v1] = points[(k * 37) % n];
+    const [u2, v2] = points[(k * 37 + (n >> 1) + (k % 17)) % n];
+    if (Math.abs(u2 - u1) < n * 0.2) continue;
+    const m = (v2 - v1) / (u2 - u1);
+    if (Math.abs(m) > 0.35) continue;
+    const inliers = points.filter(([u, v]) => Math.abs(v - v1 - m * (u - u1)) <= 2.5);
+    if (inliers.length > best.length) best = inliers;
+  }
+  if (best.length < 2) best = points;
+  const mu = best.reduce((s, p) => s + p[0], 0) / best.length;
+  const mv = best.reduce((s, p) => s + p[1], 0) / best.length;
+  const den = best.reduce((s, p) => s + (p[0] - mu) ** 2, 0) || 1;
+  const m = best.reduce((s, p) => s + (p[0] - mu) * (p[1] - mv), 0) / den;
+  return { m, c: mv - m * mu };
+}
+
+/**
+ * Phiếu không có ô định vị: tìm 2 khung bảng lớn (trên, dưới) rồi suy ra 4 góc tờ giấy.
+ * Trả về các bộ góc [TL, TR, BR, BL] theo pixel ảnh (cả chiều xuôi và ngược).
+ */
+export function findTableQuads({ data, width: w, height: h }, tableCorners) {
+  const ink = adaptiveThresholdBinary(rgbaToGray(data, w, h), w, h, 10, 0.93, 7, 225);
+  // Nở 1px để đường kẻ mảnh, mờ không bị đứt đoạn
+  const bin = new Uint8Array(w * h);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      if (!ink[i]) continue;
+      for (let dy = -w; dy <= w; dy += w) bin[i + dy - 1] = bin[i + dy] = bin[i + dy + 1] = 1;
+    }
+  }
+  const seen = new Uint8Array(w * h);
+  const stack = new Int32Array(w * h);
+  const tables = [];
+  for (let s = 0; s < w * h; s++) {
+    if (!bin[s] || seen[s]) continue;
+    let sp = 0;
+    stack[sp++] = s;
+    seen[s] = 1;
+    let x0 = w, x1 = 0, y0 = h, y1 = 0;
+    // Mép ngoài theo từng cột và từng hàng, dùng để khớp 4 cạnh của bảng
+    const top = new Map();
+    const bottom = new Map();
+    const left = new Map();
+    const right = new Map();
+    while (sp) {
+      const i = stack[--sp];
+      const x = i % w;
+      const y = (i / w) | 0;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      if (!top.has(x) || y < top.get(x)) top.set(x, y);
+      if (!bottom.has(x) || y > bottom.get(x)) bottom.set(x, y);
+      if (!left.has(y) || x < left.get(y)) left.set(y, x);
+      if (!right.has(y) || x > right.get(y)) right.set(y, x);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const n = ny * w + nx;
+          if (bin[n] && !seen[n]) { seen[n] = 1; stack[sp++] = n; }
+        }
+      }
+    }
+    if (x1 - x0 <= w * 0.4 || y1 - y0 <= h * 0.07 || x1 - x0 >= w * 0.98) continue;
+    const t = fitLine([...top]);
+    const b = fitLine([...bottom]);
+    const l = fitLine([...left]);
+    const r = fitLine([...right]);
+    // Cạnh ngang: y = m*x + c; cạnh dọc: x = m*y + c
+    const cross = (hz, vt) => {
+      const x = (vt.m * hz.c + vt.c) / (1 - vt.m * hz.m);
+      return { x, y: hz.m * x + hz.c };
+    };
+    tables.push({ ext: [cross(t, l), cross(t, r), cross(b, r), cross(b, l)], y: (y0 + y1) / 2, size: (x1 - x0) * (y1 - y0) });
+  }
+  tables.sort((a, b) => b.size - a.size);
+  const top4 = tables.slice(0, 4).sort((a, b) => a.y - b.y);
+  const quads = [];
+  for (let i = 0; i < top4.length; i++) {
+    for (let j = i + 1; j < top4.length; j++) {
+      const found = [top4[i].ext[0], top4[i].ext[1], top4[j].ext[2], top4[j].ext[3]];
+      for (const order of [found, [found[2], found[3], found[0], found[1]]]) {
+        const H = solveHomography(tableCorners.map(([x, y]) => ({ x, y })), order);
+        if (!H) continue;
+        const m = Array.isArray(H[0]) ? H.flat() : H;
+        quads.push([[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => {
+          const z = m[6] * u + m[7] * v + (m[8] ?? 1);
+          return { x: (m[0] * u + m[1] * v + m[2]) / z, y: (m[3] * u + m[4] * v + m[5]) / z };
+        }));
+      }
+    }
+  }
+  return quads;
+}
+
 export function detectFiducialCornersFromImageData(imageData) {
   return findCornerCandidates(imageData)[0] || null;
 }
@@ -1215,7 +1320,10 @@ export async function processSheetImage(sourceElement, template, calibrationOver
 
   const { bubbles } = generateBubbleCoordinates(template, calibrationOverride);
   let best = null;
-  for (const set of [...matchCornersToTemplate(detImageData, bubbles), ...findCornerCandidates(detImageData)]) {
+  const candidates = template.tableCorners
+    ? findTableQuads(detImageData, template.tableCorners)
+    : [...matchCornersToTemplate(detImageData, bubbles), ...findCornerCandidates(detImageData)];
+  for (const set of candidates) {
     const canvas = warpFrom(set.map((p) => ({ x: p.x / detectScale, y: p.y / detectScale })));
     const data = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
     const bin = adaptiveThresholdBinary(rgbaToGray(data.data, canvas.width, canvas.height), canvas.width, canvas.height, 20, 0.85, 14, 175);
@@ -1245,7 +1353,9 @@ export async function processSheetImage(sourceElement, template, calibrationOver
 
   const read = readBubblesFromWarpedCanvas(warpedCanvas, template, calibrationOverride);
   if (perspectiveFallback) {
-    read.issues.unshift('Chưa nhận diện đủ 4 góc định vị — đang chấm theo toàn khung ảnh');
+    read.issues.unshift(template.tableCorners
+      ? 'Chưa thấy đủ 2 khung bảng — hãy chụp lại hoặc căn 4 góc tờ giấy thủ công'
+      : 'Chưa nhận diện đủ 4 góc định vị — đang chấm theo toàn khung ảnh');
   }
 
   return {
@@ -1331,11 +1441,11 @@ export async function reprocessWarpedImage(warpedSource, template, calibrationOv
 
 let camScratchCanvas = null;
 
-export function detectCornersOnVideoFrame(videoEl) {
+export function detectCornersOnVideoFrame(videoEl, template) {
   if (!videoEl || videoEl.readyState < 2 || !videoEl.videoWidth || !videoEl.videoHeight) {
     return { found: false, foundCount: 0, corners: null, partialCorners: [null, null, null, null] };
   }
-  const maxSide = 400;
+  const maxSide = template?.tableCorners ? 900 : 400;
   const scale = Math.min(1, maxSide / Math.max(videoEl.videoWidth, videoEl.videoHeight));
   const w = Math.max(1, Math.round(videoEl.videoWidth * scale));
   const h = Math.max(1, Math.round(videoEl.videoHeight * scale));
@@ -1349,6 +1459,11 @@ export function detectCornersOnVideoFrame(videoEl) {
   const ctx = camScratchCanvas.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(videoEl, 0, 0, w, h);
   const imgData = ctx.getImageData(0, 0, w, h);
+  if (template?.tableCorners) {
+    const quad = findTableQuads(imgData, template.tableCorners)[0];
+    const corners = quad ? quad.map((p) => ({ x: p.x / w, y: p.y / h })) : null;
+    return { found: !!corners, foundCount: corners ? 4 : 0, corners, partialCorners: corners || [null, null, null, null] };
+  }
   return detectFiducialCornersPartial(imgData);
 }
 

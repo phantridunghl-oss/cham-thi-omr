@@ -215,6 +215,49 @@ function buildQm2025A4() {
 }
 buildQm2025A4();
 
+// Phiếu Lịch sử trường Lê Anh Xuân: không có ô định vị đen, canh theo khung 2 bảng trắc nghiệm.
+// Toạ độ tính theo cả tờ giấy (0..1); SBD và mã đề viết tay nên không đọc tự động.
+const LAX = {
+  tables: [[0.1075, 0.2475], [0.9168, 0.2419], [0.9096, 0.761], [0.1003, 0.7717]],
+  p1: [[[0.2279,0.2949],[0.4736,0.2942],[0.47,0.5262],[0.2262,0.5277]],[[0.6299,0.2935],[0.8739,0.2902],[0.8687,0.5218],[0.6277,0.525]]],
+  p2: [[[0.2055,0.6525],[0.2747,0.6514],[0.2733,0.7512],[0.2047,0.7533]],[[0.4105,0.6499],[0.4758,0.6496],[0.4748,0.7468],[0.4089,0.748]],[[0.6084,0.6482],[0.6745,0.6471],[0.6728,0.7447],[0.6073,0.7451]],[[0.8087,0.6448],[0.8755,0.6445],[0.8741,0.7435],[0.8067,0.7439]]]
+};
+
+function buildLaxSheet() {
+  const bubbles = [];
+  const add = (section, question, subItem, value, grid, u, v) => {
+    const [x, y] = at(grid, u, v);
+    bubbles.push({ section, question, subItem, value, x, y, r: 0.0085 });
+  };
+  for (let q = 0; q < 16; q++) {
+    ['A', 'B', 'C', 'D'].forEach((val, o) => add('part1', q + 1, null, val, LAX.p1[q < 8 ? 0 : 1], o / 3, (q % 8) / 7));
+  }
+  LAX.p2.forEach((grid, q) => {
+    ['a', 'b', 'c', 'd'].forEach((sub, row) => ['Đ', 'S'].forEach((val, o) => add('part2', q + 1, sub, val, grid, o, row / 3)));
+  });
+
+  BUILTIN_TEMPLATES.lax_16_4 = {
+    id: 'lax_16_4',
+    name: 'Phiếu THCS&THPT Lê Anh Xuân (16 ABCD - 4 Đúng/Sai)',
+    shortName: 'Lê Anh Xuân 16-4',
+    description: 'P.I: 16 câu ABCD • P.II: 4 câu Đúng/Sai • Tự luận, SBD, mã đề chấm/nhập tay. Không cần ô định vị đen',
+    paperSize: 'A4',
+    aspectRatio: 0.707,
+    referenceFrame: 'table_frames',
+    tableCorners: LAX.tables,
+    fiducials: STANDARD_FIDUCIALS,
+    defaultLimits: { part1: 16, part2: 4, part3: 0 },
+    sheet: { perBlock: 8, compact: false },
+    layoutVersion: 1,
+    sections: {
+      part1: { label: 'Phần I', totalQuestions: 16 },
+      part2: { label: 'Phần II', totalQuestions: 4 }
+    },
+    customBubbles: bubbles
+  };
+}
+buildLaxSheet();
+
 export const TEMPLATES = { ...BUILTIN_TEMPLATES };
 
 function safeReadStorage(key, fallback) {

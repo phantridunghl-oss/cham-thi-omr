@@ -64,8 +64,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.18.1';
-export const APP_VERSION_LABEL = 'v2.18.1';
+export const APP_VERSION = 'v2.19.0';
+export const APP_VERSION_LABEL = 'v2.19.0';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -2145,7 +2145,8 @@ function runCameraDetectionLoop(ts = 0) {
   if (ts - lastDetectTs >= 110 && !isCapturingNow && !cameraPaused) {
     lastDetectTs = ts;
     try {
-    const det = detectCornersOnVideoFrame(video);
+    const camTpl = getTemplate(getActiveExam()?.templateId);
+    const det = detectCornersOnVideoFrame(video, camTpl);
     const autoEnabled = document.getElementById('toggle-auto-capture')?.checked;
     const now = performance.now();
 
@@ -2198,7 +2199,7 @@ function runCameraDetectionLoop(ts = 0) {
         .filter(Boolean);
       pill.textContent = det.foundCount > 0
         ? `Đã nhận ${det.foundCount}/4 góc • Thiếu góc: ${missingNames.slice(0, 2).join(', ')}`
-        : 'Đưa đủ 4 ô vuông đen ở 4 góc phiếu vào khung hình';
+        : camTpl.tableCorners ? 'Đưa cả tờ phiếu (đủ 2 khung bảng) vào khung hình' : 'Đưa đủ 4 ô vuông đen ở 4 góc phiếu vào khung hình';
     }
     } catch (err) {
       console.error('Lỗi khung quét, bỏ qua khung này:', err);
