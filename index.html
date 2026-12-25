@@ -450,6 +450,10 @@
                   <input id="toggle-voice-score" type="checkbox" checked class="w-4 h-4 accent-teal-700 shrink-0">
                   <span>Âm báo &amp; Đọc điểm</span>
                 </label>
+                <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input id="toggle-auto-torch" type="checkbox" checked class="w-4 h-4 accent-teal-700 shrink-0">
+                  <span>Tự bật flash khi tối</span>
+                </label>
               </div>
               <div class="flex items-center gap-2 flex-wrap">
                 <button id="btn-start-camera" type="button" class="min-h-[2.25rem] px-4 py-1.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-semibold">Bật camera</button>
@@ -1321,7 +1325,7 @@
                 <li><strong>Đọc điểm &amp; câu sai:</strong> Bật <em>Đọc câu sai sau khi chấm</em> (quét camera hoặc tải từng ảnh). Bật thêm <em>Đọc kèm đáp án đúng</em> để nghe ngắn gọn, VD: "câu 1 A". Dùng cụm nút <em>Tốc độ đọc (− / 1.0x / +)</em>, ô <em>Giọng đọc</em> và <em>Nghe thử</em> để chỉnh nhanh hoặc chậm từ <code>0.5x</code> đến <code>2.0x</code> (áp dụng cho cả đọc điểm lẫn đọc câu sai; bấm vào mức tốc độ để đặt lại <code>1.0x</code>). Bài tải hàng loạt: mở bài rồi bấm <em>Đọc câu sai bài đang mở</em>; bấm <em>Dừng đọc</em> để ngắt. Cần máy có giọng tiếng Việt.</li>
                 <li><strong>Phiếu 16 câu - 4 Đ/S:</strong> Không có ô vuông đen, app canh theo 2 khung bảng. Chụp đủ cả tờ; nếu cần căn tay thì kéo 4 nút vào 4 góc tờ giấy. Họ tên, SBD có thể chọn nhanh từ danh sách học sinh chưa chấm ngay trong bài; phần tự luận nhập thẳng vào ô <em>Điểm tự luận</em> để app tự cộng vào Tổng điểm.</li>
                 <li><strong>Tải ảnh / Kéo thả / Ctrl+V:</strong> Chọn nhiều ảnh phiếu cùng lúc, kéo thả cả thư mục ảnh, dán nhanh bằng <code>Ctrl + V</code> trên máy tính, hoặc bấm <em>Chụp ảnh (Điện thoại)</em> để chụp từng tờ.</li>
-                <li><strong>Quét bằng Camera:</strong> Bấm <em>Bật camera</em> và căn đủ 4 ô vuông đen ở 4 góc vào khung (riêng phiếu 16 câu - 4 Đ/S căn cả tờ giấy). Bật <em>Tự chụp khi giữ yên (0,5 giây)</em> để tự động chấm liên tục, kèm tùy chọn <em>Âm báo &amp; Đọc điểm</em> và đèn flash (nếu thiết bị hỗ trợ). Camera tự tắt sau 90 giây không quét bài hoặc khi bạn chuyển ứng dụng để tránh nóng máy, hao pin.</li>
+                <li><strong>Quét bằng Camera:</strong> Bấm <em>Bật camera</em> và căn đủ 4 ô vuông đen ở 4 góc vào khung (riêng phiếu 16 câu - 4 Đ/S căn cả tờ giấy). Bật <em>Tự chụp khi giữ yên (0,5 giây)</em> để tự động chấm liên tục, kèm tùy chọn <em>Âm báo &amp; Đọc điểm</em> và <em>Tự bật flash khi tối</em> (tự bật đèn flash khi thiếu sáng không thấy bài, nếu thiết bị hỗ trợ). Camera tự tắt sau 90 giây không quét bài hoặc khi bạn chuyển ứng dụng để tránh nóng máy, hao pin.</li>
                 <li><strong>Chấm xong &amp; Trùng SBD:</strong> Chọn <em>Tiếp tục quét phiếu kế tiếp</em> để chấm nhanh cả lớp hoặc <em>Mở xem kết quả ngay</em>. Nếu gặp SBD trùng, chọn giữ bản mới, bản cũ hoặc cả hai.</li>
                 <li><strong>Kiểm tra &amp; Sửa thủ công:</strong> Các bài có cảnh báo (nhầm mẫu phiếu, sai mã đề, trùng SBD, tô đúp/mờ, thiếu góc) sẽ nằm ở mục <em>Bài cần kiểm tra lại</em>. Dòng Phần II hiển thị rõ cả số ý đúng lẫn số câu trọn ý (VD: <code>14/16 ý • 2/4 câu trọn</code>). Mở ảnh kết quả và bấm trực tiếp vào từng ô trên phiếu để sửa đáp án, hoặc nhập lại SBD/Mã đề.</li>
                 <li><strong>Căn 4 góc thủ công:</strong> Với ảnh tải lên bị gấp hoặc mất góc, kéo 4 nút tròn vào đúng 4 ô vuông đen rồi bấm <em>Căn phẳng &amp; Chấm ngay</em>.</li>

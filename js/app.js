@@ -64,8 +64,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportScoresXlsx } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.27.0';
-export const APP_VERSION_LABEL = 'v2.27.0';
+export const APP_VERSION = 'v2.28.0';
+export const APP_VERSION_LABEL = 'v2.28.0';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -330,6 +330,49 @@ let waitingServiceWorker = null;
 let cameraStream = null;
 const CAMERA_IDLE_TIMEOUT_MS = 90 * 1000;
 let cameraIdleTimer = null;
+let torchSupported = false;
+let torchIsOn = false;
+let userManuallyToggledTorch = false;
+let lowLightStreak = 0;
+let lastLightCheckTs = 0;
+
+function sampleVideoBrightness(video) {
+  if (!video || !video.videoWidth || !video.videoHeight) return 128;
+  const w = 64;
+  const h = Math.max(1, Math.round((w * video.videoHeight) / video.videoWidth));
+  cameraSampleCanvas.width = w;
+  cameraSampleCanvas.height = h;
+  const ctx = cameraSampleCanvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(video, 0, 0, w, h);
+  const px = ctx.getImageData(0, 0, w, h).data;
+  let sum = 0;
+  const total = w * h;
+  for (let i = 0; i < total; i++) {
+    sum += 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+  }
+  return sum / total;
+}
+
+async function setCameraTorch(on, { isAuto = false } = {}) {
+  const track = cameraStream?.getVideoTracks?.()[0];
+  if (!track || !torchSupported) return false;
+  try {
+    await track.applyConstraints({ advanced: [{ torch: Boolean(on) }] });
+    torchIsOn = Boolean(on);
+    const btn = document.getElementById('btn-torch');
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(torchIsOn));
+      btn.textContent = torchIsOn ? 'Tắt đèn flash' : 'Bật đèn flash';
+    }
+    if (!isAuto) {
+      userManuallyToggledTorch = true;
+      resetCameraIdleTimer();
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function clearCameraIdleTimer() {
   if (cameraIdleTimer) {
@@ -2249,7 +2292,12 @@ async function startCamera() {
     lastCornerSeenTs = 0;
     keepScreenOn();
     const track = cameraStream.getVideoTracks()[0];
-    document.getElementById('btn-torch').classList.toggle('hidden', !track.getCapabilities?.().torch);
+    torchSupported = Boolean(track.getCapabilities?.().torch);
+    torchIsOn = false;
+    userManuallyToggledTorch = false;
+    lowLightStreak = 0;
+    lastLightCheckTs = 0;
+    document.getElementById('btn-torch').classList.toggle('hidden', !torchSupported);
     resetCameraIdleTimer();
     runCameraDetectionLoop();
   } catch {
@@ -2263,6 +2311,11 @@ function stopCamera(statusText = 'Nhấn "Bật camera" để bắt đầu quét
   wakeLock = null;
   dupPending = null;
   document.getElementById('dup-prompt')?.classList.add('hidden');
+  torchSupported = false;
+  torchIsOn = false;
+  userManuallyToggledTorch = false;
+  lowLightStreak = 0;
+  lastLightCheckTs = 0;
   const torch = document.getElementById('btn-torch');
   if (torch) {
     torch.classList.add('hidden');
@@ -2383,6 +2436,22 @@ function runCameraDetectionLoop(ts = 0) {
     const camTpl = getTemplate(getActiveExam()?.templateId);
     const det = detectCornersOnVideoFrame(video, camTpl);
     if (det.foundCount > 0) lastCornerSeenTs = ts;
+    const autoTorchEnabled = document.getElementById('toggle-auto-torch')?.checked;
+    if (autoTorchEnabled && torchSupported && !torchIsOn && !userManuallyToggledTorch && ts - lastLightCheckTs >= 400) {
+      lastLightCheckTs = ts;
+      const avgLight = sampleVideoBrightness(video);
+      if ((!det.found && avgLight < 72) || avgLight < 58) {
+        lowLightStreak++;
+        if (lowLightStreak >= 3) {
+          lowLightStreak = 0;
+          setCameraTorch(true, { isAuto: true }).then((ok) => {
+            if (ok) showToast('Ánh sáng yếu — đã tự bật đèn flash để quét rõ bài.');
+          });
+        }
+      } else {
+        lowLightStreak = 0;
+      }
+    }
     const autoEnabled = document.getElementById('toggle-auto-capture')?.checked;
     const now = performance.now();
 
@@ -3953,14 +4022,9 @@ function bindEvents() {
   document.querySelector('[data-scan-mode="camera"]')?.addEventListener('click', updateScanCount);
   document.querySelectorAll('[data-dup]').forEach((b) => b.addEventListener('click', () => resolveDuplicate(b.dataset.dup)));
   document.getElementById('btn-torch')?.addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
-    const on = btn.getAttribute('aria-pressed') !== 'true';
-    try {
-      await cameraStream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] });
-      btn.setAttribute('aria-pressed', String(on));
-      btn.textContent = on ? 'Tắt đèn flash' : 'Bật đèn flash';
-      resetCameraIdleTimer();
-    } catch { showToast('Thiết bị hoặc trình duyệt hiện tại không hỗ trợ bật đèn flash camera.'); }
+    const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+    const ok = await setCameraTorch(on, { isAuto: false });
+    if (!ok) showToast('Thiết bị hoặc trình duyệt hiện tại không hỗ trợ bật đèn flash camera.');
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden' && cameraStream) {
@@ -4118,7 +4182,7 @@ function bindEvents() {
     const chosenText = e.target.selectedOptions?.[0]?.textContent || 'Mặc định (Tiếng Việt)';
     showToast(`Đã chọn giọng đọc: ${chosenText}`);
   });
-  for (const id of ['toggle-voice-score', 'toggle-auto-capture']) {
+  for (const id of ['toggle-voice-score', 'toggle-auto-capture', 'toggle-auto-torch']) {
     const box = document.getElementById(id);
     if (!box) continue;
     try {
