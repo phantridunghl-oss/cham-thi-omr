@@ -1,4 +1,4 @@
-# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.17.0
+# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.18.0
 
 Ứng dụng web tiến bộ (PWA) chấm phiếu trả lời trắc nghiệm **thuần JavaScript + HTML5 Canvas 2D**, hoạt động **100% ngoại tuyến** trên điện thoại và máy tính, không cần máy chủ, dữ liệu lưu riêng tư ngay trên thiết bị.
 
@@ -60,17 +60,18 @@ Bấm **Tải mẫu Excel (.xlsx)**, **Tải mẫu Word (.docx)** hoặc **Mẫu
 
 ## Cách cập nhật lên GitHub Pages
 
-1. Đặt cả hai tệp `omr-grader-pwa-v2_17_0.zip` và `day-len-git-v2_17_0.ps1` vào thư mục `Downloads`.
+1. Đặt cả hai tệp `omr-grader-pwa-v2_18_0.zip` và `day-len-git-v2_18_0.ps1` vào thư mục `Downloads`.
 2. Mở **PowerShell** và chạy:
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_17_0.ps1"
+powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_18_0.ps1"
 ```
-3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.17.0` mới nhất (dữ liệu đã chấm không bị mất).
+3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.18.0` mới nhất (dữ liệu đã chấm không bị mất).
 
 ---
 
 ## Lịch sử phiên bản gần đây
 
+- **v2.18.0:** Thêm tùy chọn cỡ chữ và phông chữ (nút Aa).
 - **v2.17.0:** Thêm nút Xóa lớp; phát hiện trùng SBD không kể số 0 ở đầu.
 - **v2.16.2:** Sửa dòng ghi chú đè lên ô lọc lớp ở Bảng điểm.
 - **v2.16.1:** Sửa máy tính mất menu; sửa nút/chữ đè nhau ở đáp án, chọn lớp, màn hình hẹp; sửa đọc CSV làm cụt số thập phân Phần III.

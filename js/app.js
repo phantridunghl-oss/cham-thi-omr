@@ -64,8 +64,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.17.0';
-export const APP_VERSION_LABEL = 'v2.17.0';
+export const APP_VERSION = 'v2.18.0';
+export const APP_VERSION_LABEL = 'v2.18.0';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -4368,7 +4368,47 @@ function maybeShowOnboardingOnFirstVisit() {
   }
 }
 
+// ============================================================================
+// CỠ CHỮ & PHÔNG CHỮ (lưu riêng trên từng máy)
+// ============================================================================
+const DISPLAY_KEY = 'omr_display_prefs_v1';
+
+function initDisplaySettings() {
+  const panel = document.getElementById('display-panel');
+  const opener = document.getElementById('btn-display-settings');
+  if (!panel || !opener) return;
+  const prefs = { size: '100', font: 'default' };
+  try { Object.assign(prefs, JSON.parse(localStorage.getItem(DISPLAY_KEY) || '{}')); } catch { /* dùng mặc định */ }
+
+  const apply = () => {
+    document.documentElement.style.fontSize = `${Number(prefs.size) || 100}%`;
+    document.documentElement.dataset.font = prefs.font;
+    panel.querySelectorAll('[data-size]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === prefs.size)));
+    panel.querySelectorAll('[data-fontchoice]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.fontchoice === prefs.font)));
+  };
+  const toggle = (open) => {
+    panel.hidden = !open;
+    opener.setAttribute('aria-expanded', String(open));
+  };
+
+  opener.addEventListener('click', () => toggle(panel.hidden));
+  panel.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    if (btn.dataset.size) prefs.size = btn.dataset.size;
+    if (btn.dataset.fontchoice) prefs.font = btn.dataset.fontchoice;
+    apply();
+    try { localStorage.setItem(DISPLAY_KEY, JSON.stringify(prefs)); } catch { /* đầy bộ nhớ: chỉ áp dụng lần này */ }
+  });
+  document.addEventListener('click', (e) => {
+    if (!panel.hidden && !panel.contains(e.target) && !opener.contains(e.target)) toggle(false);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggle(false); });
+  apply();
+}
+
 function bootApp() {
+  initDisplaySettings();
   // 1. Gắn sự kiện nút bấm ngay lập tức, không chờ OpenCV
   try {
     syncVersionBadges();

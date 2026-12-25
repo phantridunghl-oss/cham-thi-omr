@@ -1,5 +1,5 @@
-const APP_VERSION = 'v2.17.0';
-const CACHE_NAME = 'omr-pure-v2.17.0';
+const APP_VERSION = 'v2.18.0';
+const CACHE_NAME = 'omr-pure-v2.18.0';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -22,7 +22,19 @@ const APP_SHELL_ASSETS = [
   './vendor/pdf.min.js',
   './vendor/pdf.worker.min.js',
   './vendor/docx.umd.js',
-  './icons/icon.svg'
+  './icons/icon.svg',
+  './fonts/be-vietnam-pro-latin-400-normal.woff2',
+  './fonts/be-vietnam-pro-vietnamese-400-normal.woff2',
+  './fonts/be-vietnam-pro-latin-700-normal.woff2',
+  './fonts/be-vietnam-pro-vietnamese-700-normal.woff2',
+  './fonts/nunito-latin-400-normal.woff2',
+  './fonts/nunito-vietnamese-400-normal.woff2',
+  './fonts/nunito-latin-700-normal.woff2',
+  './fonts/nunito-vietnamese-700-normal.woff2',
+  './fonts/noto-serif-latin-400-normal.woff2',
+  './fonts/noto-serif-vietnamese-400-normal.woff2',
+  './fonts/noto-serif-latin-700-normal.woff2',
+  './fonts/noto-serif-vietnamese-700-normal.woff2'
 ];
 
 // Thư viện CDN cần cho giao diện và xuất ZIP: phải tải sẵn để chạy được khi mất mạng
