@@ -5,7 +5,8 @@
  */
 const colIndex = (ref) => [...ref.match(/^[A-Z]+/)[0]].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
 
-async function readXlsx(file) {
+/** Đọc mọi trang tính, theo thứ tự trang. */
+async function readXlsxSheets(file) {
   if (!window.JSZip) throw new Error('Bộ đọc Excel chưa tải xong. Hãy kết nối mạng rồi mở lại app.');
   const zip = await window.JSZip.loadAsync(await file.arrayBuffer());
   const xml = async (path) => {
@@ -15,10 +16,10 @@ async function readXlsx(file) {
   const tags = (node, name) => [...node.getElementsByTagNameNS('*', name)];
   const shared = await xml('xl/sharedStrings.xml');
   const strings = shared ? tags(shared, 'si').map((si) => tags(si, 't').map((t) => t.textContent).join('')) : [];
-  const first = Object.keys(zip.files).filter((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n))
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))[0];
-  if (!first) throw new Error('File Excel không có trang tính nào.');
-  return tags(await xml(first), 'row').map((row) => {
+  const paths = Object.keys(zip.files).filter((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  if (!paths.length) throw new Error('File Excel không có trang tính nào.');
+  const rowsOf = async (path) => tags(await xml(path), 'row').map((row) => {
     const cells = [];
     tags(row, 'c').forEach((c, i) => {
       const type = c.getAttribute('t');
@@ -30,6 +31,11 @@ async function readXlsx(file) {
     });
     return Array.from(cells, (x) => String(x ?? '').trim());
   });
+  return Promise.all(paths.map(rowsOf));
+}
+
+async function readXlsx(file) {
+  return (await readXlsxSheets(file))[0];
 }
 
 async function readCsv(file) {
@@ -171,7 +177,8 @@ function downloadBlob(blob, filename) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  // Điện thoại mở file chậm, thu hồi sớm sẽ làm file tải về bị hỏng
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 /**
@@ -447,8 +454,9 @@ export async function readRosterFile(file) {
     const tables = await readDocx(file);
     return tables.flatMap((t) => parseRosterRows(t));
   }
-  const rows = name.endsWith('.csv') ? await readCsv(file) : await readXlsx(file);
-  return parseRosterRows(rows);
+  if (name.endsWith('.csv')) return parseRosterRows(await readCsv(file));
+  // Mỗi lớp thường nằm trên một trang tính riêng nên phải đọc hết
+  return (await readXlsxSheets(file)).flatMap((rows) => parseRosterRows(rows));
 }
 
 export function buildRosterTemplateRows(exam) {
@@ -458,9 +466,9 @@ export function buildRosterTemplateRows(exam) {
     for (const st of roster) rows.push([st.sbd || '', st.name || '', st.className || '']);
   } else {
     rows.push(
-      ['000001', 'Nguyễn Văn An', '10A1'],
-      ['000002', 'Trần Thị Bình', '10A1'],
-      ['000003', 'Lê Minh Châu', '10A2']
+      ['1', 'Nguyễn Văn An', '10/1'],
+      ['2', 'Trần Thị Bình', '10/1'],
+      ['1', 'Lê Minh Châu', '10/2']
     );
   }
   return rows;
@@ -470,82 +478,48 @@ export async function exportRosterTemplateXlsx(exam) {
   if (!window.JSZip) {
     throw new Error('Bộ tạo file Excel (.xlsx) chưa sẵn sàng. Hãy kết nối mạng rồi thử lại hoặc dùng nút Mẫu CSV.');
   }
-  const rows = buildRosterTemplateRows(exam);
-  const sheetRowsXml = rows.map((row, rIdx) => {
-    const rNum = rIdx + 1;
-    const styleId = rIdx === 0 ? 1 : 0;
-    const cellsXml = row.map((val, cIdx) => {
-      const ref = `${colLetter(cIdx)}${rNum}`;
-      return `<c r="${ref}" t="inlineStr" s="${styleId}"><is><t>${xmlEscape(val)}</t></is></c>`;
-    }).join('');
-    return `<row r="${rNum}">${cellsXml}</row>`;
-  }).join('');
-
-  const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <cols>
-    <col min="1" max="1" width="14" customWidth="1"/>
-    <col min="2" max="2" width="28" customWidth="1"/>
-    <col min="3" max="3" width="12" customWidth="1"/>
-  </cols>
-  <sheetData>${sheetRowsXml}</sheetData>
-</worksheet>`;
-
-  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="2">
-    <font><sz val="11"/><name val="Calibri"/></font>
-    <font><b/><sz val="11"/><name val="Calibri"/></font>
-  </fonts>
-  <fills count="3">
-    <fill><patternFill patternType="none"/></fill>
-    <fill><patternFill patternType="gray125"/></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></fgColor></patternFill></fill>
-  </fills>
-  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
-  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="2">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-    <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center"/></xf>
-  </cellXfs>
-</styleSheet>`;
-
-  const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <sheets><sheet name="DanhSach" sheetId="1" r:id="rId1"/></sheets>
-</workbook>`;
-
-  const wbRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
-</Relationships>`;
-
-  const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
-</Relationships>`;
-
-  const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
-</Types>`;
+  const [header, ...students] = buildRosterTemplateRows(exam);
+  // Mỗi lớp một trang tính, giống danh sách giáo viên vẫn dùng
+  const byClass = new Map();
+  for (const row of students) {
+    const sheet = (String(row[2] || '').replace(/[\\/?*[\]:]/g, '-').slice(0, 31)) || 'DanhSach';
+    if (!byClass.has(sheet)) byClass.set(sheet, [header]);
+    byClass.get(sheet).push(row);
+  }
+  const strings = [];
+  const index = new Map();
+  const str = (value) => {
+    const key = String(value ?? '');
+    if (!index.has(key)) { index.set(key, strings.length); strings.push(key); }
+    return index.get(key);
+  };
+  const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const pkg = 'http://schemas.openxmlformats.org/package/2006';
+  const ooxml = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
+  const names = [...byClass.keys()];
 
   const zip = new window.JSZip();
-  zip.file('[Content_Types].xml', contentTypesXml);
-  zip.file('_rels/.rels', rootRelsXml);
-  zip.file('xl/workbook.xml', workbookXml);
-  zip.file('xl/_rels/workbook.xml.rels', wbRelsXml);
-  zip.file('xl/styles.xml', stylesXml);
-  zip.file('xl/worksheets/sheet1.xml', sheetXml);
+  [...byClass.values()].forEach((rows, i) => {
+    const data = rows.map((row, r) => `<row r="${r + 1}">${row.map((val, c) =>
+      `<c r="${colLetter(c)}${r + 1}" t="s" s="${r === 0 ? 1 : c === 1 ? 2 : 3}"><v>${str(val)}</v></c>`).join('')}</row>`).join('');
+    zip.file(`xl/worksheets/sheet${i + 1}.xml`, `${head}<worksheet xmlns="${main}"><dimension ref="A1:C${rows.length}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="10" customWidth="1"/><col min="2" max="2" width="32" customWidth="1"/><col min="3" max="3" width="10" customWidth="1"/></cols><sheetData>${data}</sheetData></worksheet>`);
+  });
+  zip.file('xl/sharedStrings.xml', `${head}<sst xmlns="${main}" uniqueCount="${strings.length}">${strings.map((v) => `<si><t>${xmlEscape(v)}</t></si>`).join('')}</sst>`);
+  const thin = '<left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/>';
+  zip.file('xl/styles.xml', `${head}<styleSheet xmlns="${main}"><fonts count="2"><font><sz val="12"/><name val="Times New Roman"/></font><font><b/><sz val="12"/><name val="Times New Roman"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${thin}</border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="center"/></xf><xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`);
+  zip.file('xl/workbook.xml', `${head}<workbook xmlns="${main}" xmlns:r="${rel}"><bookViews><workbookView/></bookViews><sheets>${names.map((n, i) => `<sheet name="${xmlEscape(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`);
+  const link = (id, type, target) => `<Relationship Id="rId${id}" Type="${rel}/${type}" Target="${target}"/>`;
+  zip.file('xl/_rels/workbook.xml.rels', `${head}<Relationships xmlns="${pkg}/relationships">${names.map((_, i) => link(i + 1, 'worksheet', `worksheets/sheet${i + 1}.xml`)).join('')}${link(names.length + 1, 'styles', 'styles.xml')}${link(names.length + 2, 'sharedStrings', 'sharedStrings.xml')}</Relationships>`);
+  zip.file('_rels/.rels', `${head}<Relationships xmlns="${pkg}/relationships">${link(1, 'officeDocument', 'xl/workbook.xml')}</Relationships>`);
+  const part = (name, type) => `<Override PartName="/xl/${name}" ContentType="${ooxml}.${type}+xml"/>`;
+  zip.file('[Content_Types].xml', `${head}<Types xmlns="${pkg}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${part('workbook.xml', 'sheet.main')}${names.map((_, i) => part(`worksheets/sheet${i + 1}.xml`, 'worksheet')).join('')}${part('styles.xml', 'styles')}${part('sharedStrings.xml', 'sharedStrings')}</Types>`);
 
   const blob = await zip.generateAsync({
     type: 'blob',
-    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    compression: 'DEFLATE',
+    mimeType: `${ooxml}.sheet`
   });
   const filename = `mau-danh-sach-hs-${safeFileSlug(exam?.name)}.xlsx`;
   downloadBlob(blob, filename);

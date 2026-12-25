@@ -215,7 +215,7 @@ function buildQm2025A4() {
 }
 buildQm2025A4();
 
-// Phiếu Lịch sử trường Lê Anh Xuân: không có ô định vị đen, canh theo khung 2 bảng trắc nghiệm.
+// Phiếu 16 ABCD - 4 Đúng/Sai: không có ô định vị đen, canh theo khung 2 bảng trắc nghiệm.
 // Toạ độ tính theo cả tờ giấy (0..1); SBD và mã đề viết tay nên không đọc tự động.
 const LAX = {
   tables: [[0.1075, 0.2475], [0.9168, 0.2419], [0.9096, 0.761], [0.1003, 0.7717]],
@@ -238,8 +238,8 @@ function buildLaxSheet() {
 
   BUILTIN_TEMPLATES.lax_16_4 = {
     id: 'lax_16_4',
-    name: 'Phiếu THCS&THPT Lê Anh Xuân (16 ABCD - 4 Đúng/Sai)',
-    shortName: 'Lê Anh Xuân 16-4',
+    name: 'Phiếu 16 câu ABCD - 4 Đúng/Sai (kèm tự luận)',
+    shortName: '16 câu - 4 Đ/S',
     description: 'P.I: 16 câu ABCD • P.II: 4 câu Đúng/Sai • Tự luận, SBD, mã đề chấm/nhập tay. Không cần ô định vị đen',
     paperSize: 'A4',
     aspectRatio: 0.707,
