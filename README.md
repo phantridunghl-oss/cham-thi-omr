@@ -1,4 +1,4 @@
-# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.29.1
+# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.30.1
 
 Ứng dụng web tiến bộ (PWA) chấm phiếu trả lời trắc nghiệm **thuần JavaScript + HTML5 Canvas 2D**, hoạt động **100% ngoại tuyến** trên điện thoại và máy tính, không cần máy chủ, dữ liệu lưu riêng tư ngay trên thiết bị.
 
@@ -60,17 +60,19 @@ Bấm **Tải mẫu Excel (.xlsx)**, **Tải mẫu Word (.docx)** hoặc **Mẫu
 
 ## Cách cập nhật lên GitHub Pages
 
-1. Đặt cả hai tệp `omr-grader-pwa-v2_29_1.zip` và `day-len-git-v2_29_1.ps1` vào thư mục `Downloads`.
+1. Đặt cả hai tệp `omr-grader-pwa-v2_30_1.zip` và `day-len-git-v2_30_1.ps1` vào thư mục `Downloads`.
 2. Mở **PowerShell** và chạy:
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_29_1.ps1"
+powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_30_1.ps1"
 ```
-3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.29.1` mới nhất (dữ liệu đã chấm không bị mất).
+3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.30.1` mới nhất (dữ liệu đã chấm không bị mất).
 
 ---
 
 ## Lịch sử phiên bản gần đây
 
+- **v2.30.1:** Căn cuộn khung camera thông minh khi bấm Tiếp tục quét (hoặc bật/xóa bài) để luôn hiện sẵn cả khung camera lẫn nút Chụp & Chấm ngay.
+- **v2.30.0:** Thêm tùy chọn Cam góc rộng (4:3 / 0.5x) & nút Đổi ống kính khi máy có nhiều camera sau; đổi thứ tự đọc khi bật đọc câu sai: đọc câu sai → đọc điểm từng phần → đọc tổng điểm ở cuối.
 - **v2.29.1:** Sửa lỗi camera bị đóng băng sau khi bấm Xóa bài đang xem (tự mở khóa quét tiếp ngay mà không cần tắt/bật lại camera).
 - **v2.29.0:** Bổ sung đầy đủ hình minh họa thao tác trực quan cho cả 4 phần hướng dẫn (cấu hình kỳ thi & thang điểm, thao tác chấm bài & nhập tự luận, thiết kế mẫu phiếu, lọc lớp & xuất bảng điểm Excel).
 - **v2.28.1:** Khi bật đọc câu sai, đọc xong các câu sai mới đọc tổng điểm ở cuối.

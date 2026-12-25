@@ -64,8 +64,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportScoresXlsx } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.29.1';
-export const APP_VERSION_LABEL = 'v2.29.1';
+export const APP_VERSION = 'v2.30.1';
+export const APP_VERSION_LABEL = 'v2.30.1';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -335,6 +335,42 @@ let torchIsOn = false;
 let userManuallyToggledTorch = false;
 let lowLightStreak = 0;
 let lastLightCheckTs = 0;
+const CAMERA_LENS_KEY = 'omr_camera_lens_id';
+let rearCameraDevices = [];
+let activeCameraDeviceId = '';
+
+function getSavedCameraLensId() {
+  try { return localStorage.getItem(CAMERA_LENS_KEY) || ''; } catch { return ''; }
+}
+
+function setSavedCameraLensId(id) {
+  try { localStorage.setItem(CAMERA_LENS_KEY, id || ''); } catch {}
+}
+
+async function refreshRearCameraDevices(currentTrack) {
+  const btn = document.getElementById('btn-switch-lens');
+  if (!navigator.mediaDevices?.enumerateDevices) {
+    btn?.classList.add('hidden');
+    return;
+  }
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const videos = devices.filter((d) => d.kind === 'videoinput');
+    const back = videos.filter((d) => /back|rear|environment|sau|wide|ultra/i.test(d.label || ''));
+    rearCameraDevices = back.length >= 2 ? back : (videos.length >= 2 ? videos : []);
+    const currId = currentTrack?.getSettings?.().deviceId || '';
+    if (currId) activeCameraDeviceId = currId;
+    if (btn) {
+      btn.classList.toggle('hidden', rearCameraDevices.length < 2);
+      if (rearCameraDevices.length >= 2) {
+        const idx = rearCameraDevices.findIndex((d) => d.deviceId === activeCameraDeviceId);
+        btn.textContent = `Đổi ống kính (${(idx >= 0 ? idx : 0) + 1}/${rearCameraDevices.length})`;
+      }
+    }
+  } catch {
+    btn?.classList.add('hidden');
+  }
+}
 
 function sampleVideoBrightness(video) {
   if (!video || !video.videoWidth || !video.videoHeight) return 128;
@@ -823,7 +859,38 @@ function sayVietnamese(items) {
 function readWrongAnswers(record) {
   if (record.status === 'MISSING_EXAM_CODE') return sayVietnamese([{ text: 'Chưa có mã đề, không đọc được câu sai.', pauseAfter: 0 }]);
   const withKey = document.getElementById('toggle-read-key')?.checked;
-  sayVietnamese(wrongAnswerSentences(record, withKey));
+  const items = wrongAnswerSentences(record, withKey);
+  if (items.length) {
+    items[items.length - 1] = { ...items[items.length - 1], pauseAfter: Math.max(700, items[items.length - 1].pauseAfter || 0) };
+  }
+  const partScores = sectionScoreSentences(record);
+  if (partScores.length) {
+    partScores[partScores.length - 1] = { ...partScores[partScores.length - 1], pauseAfter: 700 };
+    items.push(...partScores);
+  }
+  items.push({ text: `Tổng điểm, ${formatScoreSpeech(record.totalScore)} điểm.`, pauseAfter: 0 });
+  sayVietnamese(items);
+}
+
+function formatScoreSpeech(val) {
+  return String(val ?? 0).replace('.', ' phẩy ');
+}
+
+function sectionScoreSentences(record) {
+  const out = [];
+  if (record.part1?.activeCount > 0) {
+    out.push({ text: `Điểm phần một, ${formatScoreSpeech(record.part1.score)}.`, pauseAfter: 600 });
+  }
+  if (record.part2?.activeCount > 0) {
+    out.push({ text: `Điểm phần hai, ${formatScoreSpeech(record.part2.score)}.`, pauseAfter: 600 });
+  }
+  if (record.part3?.activeCount > 0) {
+    out.push({ text: `Điểm phần ba, ${formatScoreSpeech(record.part3.score)}.`, pauseAfter: 600 });
+  }
+  if (record.essayScore != null && Number.isFinite(Number(record.essayScore))) {
+    out.push({ text: `Điểm tự luận, ${formatScoreSpeech(record.essayScore)}.`, pauseAfter: 600 });
+  }
+  return out;
 }
 
 function speakScoreVietnamese(record) {
@@ -839,20 +906,25 @@ function speakScoreVietnamese(record) {
     if (items.length) sayVietnamese(items);
     return;
   }
+  const scoreStr = formatScoreSpeech(record.totalScore);
+  const who = record.sbd ? `Số báo danh ${record.sbd.split('').join(' ')}, ` : '';
   if (readWrong) {
     const wrongItems = wrongAnswerSentences(record, document.getElementById('toggle-read-key')?.checked);
-    if (voiceEnabled && wrongItems.length) {
+    if (wrongItems.length) {
       wrongItems[wrongItems.length - 1] = {
         ...wrongItems[wrongItems.length - 1],
-        pauseAfter: Math.max(750, wrongItems[wrongItems.length - 1].pauseAfter || 0)
+        pauseAfter: Math.max(700, wrongItems[wrongItems.length - 1].pauseAfter || 0)
       };
     }
     items.push(...wrongItems);
-  }
-  if (voiceEnabled) {
-    const scoreStr = String(record.totalScore).replace('.', ' phẩy ');
-    const who = record.sbd ? `Số báo danh ${record.sbd.split('').join(' ')}, đạt` : 'Đạt';
-    items.push({ text: `${who} ${scoreStr} điểm.`, pauseAfter: 0 });
+    const partScores = sectionScoreSentences(record);
+    if (partScores.length) {
+      partScores[partScores.length - 1] = { ...partScores[partScores.length - 1], pauseAfter: 700 };
+      items.push(...partScores);
+    }
+    items.push({ text: `${who}tổng điểm, ${scoreStr} điểm.`, pauseAfter: 0 });
+  } else if (voiceEnabled) {
+    items.push({ text: `${who ? `${who}đạt` : 'Đạt'} ${scoreStr} điểm.`, pauseAfter: 0 });
   }
   if (items.length) sayVietnamese(items);
 }
@@ -2276,7 +2348,7 @@ function loadDraftCalibrationForActiveExam() {
   syncDebugSlidersFromDraft();
 }
 
-async function startCamera() {
+async function startCamera(overrideDeviceId = null) {
   try {
     await ensureOpenCVLoaded();
   } catch {
@@ -2285,11 +2357,25 @@ async function startCamera() {
   if (!navigator.mediaDevices?.getUserMedia) {
     return showToast('Trình duyệt chưa hỗ trợ camera trực tiếp (cần mở qua kết nối bảo mật HTTPS). Bạn có thể dùng nút "Chụp ảnh (Điện thoại)" ở mục Tải ảnh.');
   }
+  const wideMode = Boolean(document.getElementById('toggle-wide-camera')?.checked);
+  const targetDeviceId = overrideDeviceId !== null ? overrideDeviceId : getSavedCameraLensId();
+  const baseVideo = wideMode
+    ? { width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { ideal: 4 / 3 } }
+    : { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  const videoConstraints = targetDeviceId
+    ? { ...baseVideo, deviceId: { exact: targetDeviceId } }
+    : { ...baseVideo, facingMode: { ideal: 'environment' } };
   try {
-    cameraStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-      audio: false
-    });
+    try {
+      cameraStream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
+    } catch {
+      // Nếu deviceId đã lưu không còn hợp lệ, tự quay về camera sau mặc định
+      setSavedCameraLensId('');
+      cameraStream = await navigator.mediaDevices.getUserMedia({
+        video: { ...baseVideo, facingMode: { ideal: 'environment' } },
+        audio: false
+      });
+    }
     const video = document.getElementById('camera-video');
     video.srcObject = cameraStream;
     await video.play();
@@ -2307,8 +2393,17 @@ async function startCamera() {
     lowLightStreak = 0;
     lastLightCheckTs = 0;
     document.getElementById('btn-torch').classList.toggle('hidden', !torchSupported);
+    // Nếu bật Cam góc rộng và phần cứng hỗ trợ hạ zoom (< 1.0x như 0.5x/0.6x), tự áp dụng ngay
+    const caps = track.getCapabilities?.();
+    if (wideMode && caps?.zoom && typeof caps.zoom.min === 'number' && caps.zoom.min < 1) {
+      track.applyConstraints({ advanced: [{ zoom: caps.zoom.min }] }).catch(() => {});
+    } else if (!wideMode && caps?.zoom && typeof caps.zoom.min === 'number' && caps.zoom.min < 1 && caps.zoom.max >= 1) {
+      track.applyConstraints({ advanced: [{ zoom: 1 }] }).catch(() => {});
+    }
+    refreshRearCameraDevices(track);
     resetCameraIdleTimer();
     runCameraDetectionLoop();
+    scrollToCameraStage();
   } catch {
     showToast('Không thể mở camera. Vui lòng cấp quyền camera cho trình duyệt trong phần cài đặt rồi thử lại.');
   }
@@ -2325,6 +2420,7 @@ function stopCamera(statusText = 'Nhấn "Bật camera" để bắt đầu quét
   userManuallyToggledTorch = false;
   lowLightStreak = 0;
   lastLightCheckTs = 0;
+  document.getElementById('btn-switch-lens')?.classList.add('hidden');
   const torch = document.getElementById('btn-torch');
   if (torch) {
     torch.classList.add('hidden');
@@ -2589,6 +2685,24 @@ function showCameraResult() {
   document.getElementById('graded-viewer-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+function scrollToCameraStage() {
+  const stage = document.querySelector('#scan-mode-camera .camera-stage');
+  const snapBtn = document.getElementById('btn-manual-snap');
+  if (!stage) {
+    document.getElementById('scan-mode-camera')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
+  const bottomPad = window.innerWidth < 1024 ? 88 : 24;
+  const topPad = 68;
+  const stageRect = stage.getBoundingClientRect();
+  const snapRect = snapBtn ? snapBtn.getBoundingClientRect() : stageRect;
+  const targetForStage = window.scrollY + stageRect.top - topPad;
+  const targetForSnap = window.scrollY + snapRect.bottom - (window.innerHeight - bottomPad);
+  const fitsBoth = (snapRect.bottom - stageRect.top) <= (window.innerHeight - topPad - bottomPad);
+  const finalY = Math.max(0, fitsBoth ? targetForStage : targetForSnap);
+  window.scrollTo({ top: finalY, behavior: 'smooth' });
+}
+
 function resumeCameraScan() {
   resetCameraIdleTimer();
   cameraPaused = false;
@@ -2597,7 +2711,7 @@ function resumeCameraScan() {
   const video = document.getElementById('camera-video');
   if (video && video.paused && cameraStream) video.play().catch(() => {});
   if (cameraStream && !cameraLoopRaf) runCameraDetectionLoop();
-  document.getElementById('scan-mode-camera')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  scrollToCameraStage();
 }
 
 function resumeCameraAfterViewerClosed(deletedIds = []) {
@@ -2618,7 +2732,7 @@ function resumeCameraAfterViewerClosed(deletedIds = []) {
   const video = document.getElementById('camera-video');
   if (video && video.paused) video.play().catch(() => {});
   if (!cameraLoopRaf) runCameraDetectionLoop();
-  document.getElementById('scan-mode-camera')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  scrollToCameraStage();
 }
 
 function renderReviewQueue() {
@@ -4049,7 +4163,28 @@ function bindEvents() {
     if (imgFiles.length) { e.preventDefault(); processBatchFiles(imgFiles); }
   });
 
-  document.getElementById('btn-start-camera')?.addEventListener('click', startCamera);
+  document.getElementById('btn-start-camera')?.addEventListener('click', () => startCamera());
+  document.getElementById('btn-switch-lens')?.addEventListener('click', async () => {
+    if (rearCameraDevices.length < 2) return;
+    const currIdx = rearCameraDevices.findIndex((d) => d.deviceId === activeCameraDeviceId);
+    const nextDev = rearCameraDevices[(currIdx + 1) % rearCameraDevices.length];
+    if (!nextDev) return;
+    setSavedCameraLensId(nextDev.deviceId);
+    stopCamera('Đang chuyển ống kính camera...');
+    await startCamera(nextDev.deviceId);
+    showToast(`Đã chuyển sang ống kính: ${nextDev.label || `Camera ${((currIdx + 1) % rearCameraDevices.length) + 1}`}`);
+  });
+  const wideBox = document.getElementById('toggle-wide-camera');
+  if (wideBox) {
+    try { wideBox.checked = localStorage.getItem('omr_toggle-wide-camera') === '1'; } catch {}
+    wideBox.addEventListener('change', async () => {
+      try { localStorage.setItem('omr_toggle-wide-camera', wideBox.checked ? '1' : '0'); } catch {}
+      if (cameraStream) {
+        stopCamera(wideBox.checked ? 'Đang chuyển sang camera góc rộng...' : 'Đang chuyển sang camera chuẩn...');
+        await startCamera();
+      }
+    });
+  }
   document.getElementById('btn-stop-camera')?.addEventListener('click', () => stopCamera());
   document.getElementById('btn-manual-snap')?.addEventListener('click', snapAndGradeFromCamera);
   document.getElementById('btn-resume-scan')?.addEventListener('click', resumeCameraScan);
@@ -4203,8 +4338,10 @@ function bindEvents() {
     sayVietnamese([
       { text: 'Phần một.', pauseAfter: 420 },
       { text: 'Câu 3, A.', pauseAfter: 700 },
-      { text: 'Câu 7, C.', pauseAfter: 750 },
-      { text: 'Đạt 8 phẩy 5 điểm.', pauseAfter: 0 }
+      { text: 'Câu 7, C.', pauseAfter: 700 },
+      { text: 'Điểm phần một, 3 phẩy 5.', pauseAfter: 600 },
+      { text: 'Điểm phần hai, 2 phẩy 5.', pauseAfter: 700 },
+      { text: 'Tổng điểm, 6 điểm.', pauseAfter: 0 }
     ]);
   });
   populateSpeechVoiceSelect();
