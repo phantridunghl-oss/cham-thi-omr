@@ -1422,10 +1422,13 @@ export function drawGradedOverlay(canvas, warpedImg, template, omrResult, gradeR
 
   if (!omrResult) return;
 
+  // Vòng đánh dấu to hết mức có thể mà không chạm tâm ô bên cạnh
+  const DOUBLE_COLOR = '#9333ea'; // tím: khác hẳn vàng (đáp án đúng) và đỏ (sai)
+  const DOUBLE_FILL = 'rgba(147, 51, 234, 0.30)';
   const drawCircle = (b, color, lineWidth = 3.2, fill = null) => {
     const cx = b.x * WARPED_WIDTH;
     const cy = b.y * WARPED_HEIGHT;
-    const r = b.r * WARPED_WIDTH * 1.12;
+    const r = b.r * WARPED_WIDTH * 1.28;
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -1434,7 +1437,8 @@ export function drawGradedOverlay(canvas, warpedImg, template, omrResult, gradeR
       ctx.fill();
     }
     ctx.strokeStyle = color;
-    ctx.lineWidth = lineWidth;
+    ctx.lineWidth = lineWidth * 1.35;
+    if (color === DOUBLE_COLOR) ctx.setLineDash([6, 3]); // nét đứt: nhận ra được cả khi in đen trắng
     ctx.stroke();
     ctx.restore();
   };
@@ -1449,7 +1453,7 @@ export function drawGradedOverlay(canvas, warpedImg, template, omrResult, gradeR
     const stuVal = omrResult.answers?.part1?.[b.question];
 
     if (isDoubleQ && (doubleIdSet.size === 0 || doubleIdSet.has(b.id))) {
-      drawCircle(b, '#f59e0b', 3.5, 'rgba(245, 158, 11, 0.25)');
+      drawCircle(b, DOUBLE_COLOR, 3.5, DOUBLE_FILL);
     } else if (det) {
       if (stuVal === b.value) {
         if (det.isCorrect) {
@@ -1474,7 +1478,7 @@ export function drawGradedOverlay(canvas, warpedImg, template, omrResult, gradeR
     );
 
     if (isDoubleSub && (doubleIdSet.size === 0 || doubleIdSet.has(b.id))) {
-      drawCircle(b, '#f59e0b', 3.0, 'rgba(245, 158, 11, 0.22)');
+      drawCircle(b, DOUBLE_COLOR, 3.0, DOUBLE_FILL);
     } else if (det) {
       if (stuVal === b.value) {
         drawCircle(b, det.isCorrect ? '#10b981' : '#ef4444', 3.4, det.isCorrect ? 'rgba(16,185,129,0.22)' : 'rgba(239,68,68,0.22)');
@@ -1521,7 +1525,7 @@ export function drawGradedOverlay(canvas, warpedImg, template, omrResult, gradeR
     const keyCharAtCol = keyInfo?.cols?.[b.subItem] || '';
 
     if (isColDouble && (doubleIdSet.size === 0 || doubleIdSet.has(b.id))) {
-      drawCircle(b, '#f59e0b', 3.2, 'rgba(245, 158, 11, 0.22)');
+      drawCircle(b, DOUBLE_COLOR, 3.2, DOUBLE_FILL);
     } else if (det) {
       const isStuMarked = Boolean(charAtCol && charAtCol !== '?' && charAtCol === b.value);
       const isKeyTarget = Boolean(!det.isCorrect && keyCharAtCol && keyCharAtCol === b.value);
@@ -1531,7 +1535,7 @@ export function drawGradedOverlay(canvas, warpedImg, template, omrResult, gradeR
         if (isKeyTarget) {
           ctx.save();
           ctx.beginPath();
-          ctx.arc(b.x * WARPED_WIDTH, b.y * WARPED_HEIGHT, b.r * WARPED_WIDTH * 1.42, 0, Math.PI * 2);
+          ctx.arc(b.x * WARPED_WIDTH, b.y * WARPED_HEIGHT, b.r * WARPED_WIDTH * 1.65, 0, Math.PI * 2);
           ctx.setLineDash([4, 3]);
           ctx.strokeStyle = '#eab308';
           ctx.lineWidth = 2.6;
@@ -1552,12 +1556,12 @@ export function drawGradedOverlay(canvas, warpedImg, template, omrResult, gradeR
     if (!keyInfo?.display || !box) continue;
     const label = `ĐA: ${keyInfo.display}`;
     const centerX = ((box.minX + box.maxX) / 2) * WARPED_WIDTH;
-    const badgeY = Math.max(16, box.minY * WARPED_HEIGHT - 26);
+    const badgeY = Math.max(16, box.minY * WARPED_HEIGHT - 32);
     ctx.save();
-    ctx.font = 'bold 13px sans-serif';
+    ctx.font = 'bold 20px sans-serif';
     const tw = Math.ceil(ctx.measureText(label).width);
-    const bw = tw + 12;
-    const bh = 19;
+    const bw = tw + 14;
+    const bh = 28;
     const bx = Math.max(4, Math.min(WARPED_WIDTH - bw - 4, centerX - bw / 2));
     const by = badgeY - bh / 2;
     ctx.fillStyle = 'rgba(254, 249, 195, 0.96)';
