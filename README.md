@@ -1,4 +1,4 @@
-# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.21.0
+# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.21.2
 
 Ứng dụng web tiến bộ (PWA) chấm phiếu trả lời trắc nghiệm **thuần JavaScript + HTML5 Canvas 2D**, hoạt động **100% ngoại tuyến** trên điện thoại và máy tính, không cần máy chủ, dữ liệu lưu riêng tư ngay trên thiết bị.
 
@@ -7,7 +7,7 @@
 ## Tính năng chính
 
 - **Lõi nhận diện OMR thuần JS (không cần OpenCV):** tự động cân bằng sáng cục bộ, bắt 4 ô định vị góc (hỗ trợ cả ô vuông đặc lẫn ô tách đôi `||` trên bản in photo), nắn phẳng phối cảnh, tự xoay chiều 180°/90°, bỏ qua mực đỏ chấm tự luận và tự căn chỉnh từng khối ô tròn (`snapBlocks`).
-- **16 mẫu phiếu chuẩn có sẵn + tự thiết kế mẫu ngoài:**
+- **17 mẫu phiếu chuẩn có sẵn + tự thiết kế mẫu ngoài:**
   - **THPT 2025 (3 phần):** 40 ABCD • 8 Đúng/Sai • 6 Trả lời ngắn
   - **Bộ GD&ĐT 3 phần (40 - 8 - 6):** khớp tọa độ phiếu in sẵn chuẩn Bộ GD&ĐT
   - **QM 2025 - A4 (12 - 4 - 6):** khớp cả bản gốc `12–4–6` và bản rút gọn `12–2–4`
@@ -60,17 +60,19 @@ Bấm **Tải mẫu Excel (.xlsx)**, **Tải mẫu Word (.docx)** hoặc **Mẫu
 
 ## Cách cập nhật lên GitHub Pages
 
-1. Đặt cả hai tệp `omr-grader-pwa-v2_21_0.zip` và `day-len-git-v2_21_0.ps1` vào thư mục `Downloads`.
+1. Đặt cả hai tệp `omr-grader-pwa-v2_21_2.zip` và `day-len-git-v2_21_2.ps1` vào thư mục `Downloads`.
 2. Mở **PowerShell** và chạy:
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_21_0.ps1"
+powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_21_2.ps1"
 ```
-3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.21.0` mới nhất (dữ liệu đã chấm không bị mất).
+3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.21.2` mới nhất (dữ liệu đã chấm không bị mất).
 
 ---
 
 ## Lịch sử phiên bản gần đây
 
+- **v2.21.2:** Cập nhật hướng dẫn trong app.
+- **v2.21.1:** Đọc kèm đáp án gọn hơn (VD: "câu 1 A").
 - **v2.21.0:** Thêm tùy chọn đọc to câu sai (kèm đáp án đúng nếu muốn).
 - **v2.20.0:** Thêm ô **Mã đề đang chấm** dưới phần chọn lớp.
 - **v2.19.0:** Thêm mẫu phiếu **Lê Anh Xuân (16 ABCD - 4 Đúng/Sai)**, canh theo khung bảng, không cần ô định vị đen.

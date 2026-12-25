@@ -64,8 +64,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.21.0';
-export const APP_VERSION_LABEL = 'v2.21.0';
+export const APP_VERSION = 'v2.21.2';
+export const APP_VERSION_LABEL = 'v2.21.2';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -592,17 +592,17 @@ function playBeep(isError = false) {
 function wrongAnswerSentences(record, withKey) {
   const out = [];
   const p1 = (record.part1?.details || []).filter((d) => d.key && !d.isCorrect)
-    .map((d) => `câu ${d.question}${withKey ? `, đáp án ${d.key}` : ''}`);
-  if (p1.length) out.push(`Phần một sai ${p1.join('. ')}.`);
+    .map((d) => `câu ${d.question}${withKey ? ` ${d.key}` : ''}`);
+  if (p1.length) out.push(`Phần một${withKey ? '.' : ' sai'} ${p1.join('. ')}.`);
   const p2 = (record.part2?.details || []).map((d) => {
     const subs = Object.entries(d.subDetails).filter(([, v]) => v.key && !v.isCorrect)
-      .map(([k, v]) => `ý ${k}${withKey ? ` ${v.key === 'Đ' ? 'đúng' : 'sai'}` : ''}`);
+      .map(([k, v]) => withKey ? `${k} ${v.key === 'Đ' ? 'đúng' : 'sai'}` : `ý ${k}`);
     return subs.length ? `câu ${d.question}, ${subs.join(', ')}` : '';
   }).filter(Boolean);
-  if (p2.length) out.push(`Phần hai sai ${p2.join('. ')}.`);
+  if (p2.length) out.push(`Phần hai${withKey ? '.' : ' sai'} ${p2.join('. ')}.`);
   const p3 = (record.part3?.details || []).filter((d) => d.key && !d.isCorrect)
-    .map((d) => `câu ${d.question}${withKey ? `, đáp án ${d.key.replace('-', 'âm ').replace(/[.,]/, ' phẩy ')}` : ''}`);
-  if (p3.length) out.push(`Phần ba sai ${p3.join('. ')}.`);
+    .map((d) => `câu ${d.question}${withKey ? ` ${d.key.replace('-', 'âm ').replace(/[.,]/, ' phẩy ')}` : ''}`);
+  if (p3.length) out.push(`Phần ba${withKey ? '.' : ' sai'} ${p3.join('. ')}.`);
   return out.length ? out : ['Không sai câu nào.'];
 }
 
