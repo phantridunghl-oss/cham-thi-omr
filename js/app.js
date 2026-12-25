@@ -64,8 +64,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.23.0';
-export const APP_VERSION_LABEL = 'v2.23.0';
+export const APP_VERSION = 'v2.24.0';
+export const APP_VERSION_LABEL = 'v2.24.0';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -328,6 +328,25 @@ let waitingServiceWorker = null;
 
 // Camera
 let cameraStream = null;
+const CAMERA_IDLE_TIMEOUT_MS = 90 * 1000;
+let cameraIdleTimer = null;
+
+function clearCameraIdleTimer() {
+  if (cameraIdleTimer) {
+    clearTimeout(cameraIdleTimer);
+    cameraIdleTimer = null;
+  }
+}
+
+function resetCameraIdleTimer() {
+  clearCameraIdleTimer();
+  if (!cameraStream) return;
+  cameraIdleTimer = setTimeout(() => {
+    if (!cameraStream) return;
+    stopCamera('Camera đã tự tắt sau 90 giây không quét để tiết kiệm pin. Bấm "Bật camera" để quét tiếp.');
+    showToast('Đã tự tắt camera do không quét trong 90 giây để tránh nóng máy, hao pin.');
+  }, CAMERA_IDLE_TIMEOUT_MS);
+}
 let cameraLoopRaf = null;
 const cameraSampleCanvas = document.createElement('canvas');
 let stableStartTime = null;
@@ -2120,13 +2139,15 @@ async function startCamera() {
     keepScreenOn();
     const track = cameraStream.getVideoTracks()[0];
     document.getElementById('btn-torch').classList.toggle('hidden', !track.getCapabilities?.().torch);
+    resetCameraIdleTimer();
     runCameraDetectionLoop();
   } catch {
     showToast('Không thể mở camera. Vui lòng cấp quyền camera cho trình duyệt trong phần cài đặt rồi thử lại.');
   }
 }
 
-function stopCamera() {
+function stopCamera(statusText = 'Nhấn "Bật camera" để bắt đầu quét phiếu') {
+  clearCameraIdleTimer();
   wakeLock?.release().catch(() => {});
   wakeLock = null;
   dupPending = null;
@@ -2154,6 +2175,8 @@ function stopCamera() {
   const snapBtn = document.getElementById('btn-manual-snap');
   if (snapBtn) snapBtn.disabled = true;
   document.getElementById('camera-stability-bar-wrap')?.classList.add('hidden');
+  const pill = document.getElementById('camera-status-pill');
+  if (pill && typeof statusText === 'string') pill.textContent = statusText;
 }
 
 const CORNER_LABELS_VI = ['Trên-Trái', 'Trên-Phải', 'Dưới-Phải', 'Dưới-Trái'];
@@ -2310,6 +2333,7 @@ function runCameraDetectionLoop(ts = 0) {
 
 async function snapAndGradeFromCamera() {
   if (isCapturingNow || dupPending || !cameraStream) return;
+  resetCameraIdleTimer();
   isCapturingNow = true;
   try {
     const video = document.getElementById('camera-video');
@@ -2374,6 +2398,7 @@ function showCameraResult() {
 }
 
 function resumeCameraScan() {
+  resetCameraIdleTimer();
   cameraPaused = false;
   stableStartTime = null;
   document.getElementById('btn-resume-scan').classList.add('hidden');
@@ -3743,7 +3768,7 @@ function bindEvents() {
   });
 
   document.getElementById('btn-start-camera')?.addEventListener('click', startCamera);
-  document.getElementById('btn-stop-camera')?.addEventListener('click', stopCamera);
+  document.getElementById('btn-stop-camera')?.addEventListener('click', () => stopCamera());
   document.getElementById('btn-manual-snap')?.addEventListener('click', snapAndGradeFromCamera);
   document.getElementById('btn-resume-scan')?.addEventListener('click', resumeCameraScan);
   updateScanCount();
@@ -3756,10 +3781,15 @@ function bindEvents() {
       await cameraStream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] });
       btn.setAttribute('aria-pressed', String(on));
       btn.textContent = on ? 'Tắt đèn flash' : 'Bật đèn flash';
+      resetCameraIdleTimer();
     } catch { showToast('Thiết bị hoặc trình duyệt hiện tại không hỗ trợ bật đèn flash camera.'); }
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && cameraStream) keepScreenOn();
+    if (document.visibilityState === 'hidden' && cameraStream) {
+      stopCamera('Camera đã tự tắt khi bạn chuyển ứng dụng hoặc tắt màn hình. Bấm "Bật camera" để quét tiếp.');
+    } else if (document.visibilityState === 'visible' && cameraStream) {
+      keepScreenOn();
+    }
   });
   document.getElementById('btn-last-result')?.addEventListener('click', async () => {
     const id = document.getElementById('btn-last-result').dataset.id;

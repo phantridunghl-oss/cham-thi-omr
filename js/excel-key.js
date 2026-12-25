@@ -459,19 +459,13 @@ export async function readRosterFile(file) {
   return (await readXlsxSheets(file)).flatMap((rows) => parseRosterRows(rows));
 }
 
-export function buildRosterTemplateRows(exam) {
-  const rows = [['SBD', 'Họ và tên', 'Lớp']];
-  const roster = exam?.roster || [];
-  if (roster.length) {
-    for (const st of roster) rows.push([st.sbd || '', st.name || '', st.className || '']);
-  } else {
-    rows.push(
-      ['1', 'Nguyễn Văn An', '10/1'],
-      ['2', 'Trần Thị Bình', '10/1'],
-      ['1', 'Lê Minh Châu', '10/2']
-    );
-  }
-  return rows;
+export function buildRosterTemplateRows() {
+  return [
+    ['SBD', 'Họ và tên', 'Lớp'],
+    ['1', 'Nguyễn Văn A', '10A1'],
+    ['2', 'Nguyễn Văn B', '10A1'],
+    ['1', 'Nguyễn Văn C', '10A2']
+  ];
 }
 
 export async function exportRosterTemplateXlsx(exam) {
