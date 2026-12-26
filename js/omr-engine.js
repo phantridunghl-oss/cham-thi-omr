@@ -1032,10 +1032,11 @@ function measureBubbleMetrics(bin, gray, w, h, cx, cy, r) {
   };
 }
 
-function classifyBubbleGroup(groupBubbles) {
+export function classifyBubbleGroup(groupBubbles, options = {}) {
   if (!groupBubbles || groupBubbles.length === 0) {
     return { status: 'blank', selected: null, topFill: 0, secondFill: 0 };
   }
+  const { useLocalPaperGray = false, minFillRatio = 0 } = options;
 
   // Tính độ tối tương đối lõi xám (grayDrop) so với nền giấy của nhóm — cực nhạy với bút chì mờ & vùng bị bóng tối
   const grays = groupBubbles.map((b) => b.coreGray ?? 255).sort((a, b) => a - b);
@@ -1044,7 +1045,9 @@ function classifyBubbleGroup(groupBubbles) {
     : Math.max(...groupBubbles.map((b) => Math.max(b.coreGray ?? 0, b.paperGray ?? 0)));
 
   const scored = groupBubbles.map((b) => {
-    const refGray = grays.length >= 3 ? groupPaperGray : Math.max(groupPaperGray, b.paperGray ?? 0);
+    const refGray = useLocalPaperGray
+      ? (b.paperGray ?? groupPaperGray)
+      : (grays.length >= 3 ? groupPaperGray : Math.max(groupPaperGray, b.paperGray ?? 0));
     const grayDrop = b.coreGray != null ? Math.max(0, (refGray - b.coreGray) / Math.max(60, refGray)) : 0;
     // Kết hợp tỷ lệ điểm nhị phân (fillRatio) và độ tối lõi xám (grayDrop)
     // Ô trống (kể cả viền in dày) luôn có grayDrop <= 0.03 nên không bị kéo tăng giả
@@ -1060,6 +1063,10 @@ function classifyBubbleGroup(groupBubbles) {
     ? tail.reduce((s, item) => s + item.markScore, 0) / tail.length
     : Math.min(second.markScore, 0.10);
 
+  if (minFillRatio > 0 && top.fillRatio < minFillRatio) {
+    return { status: 'blank', selected: null, topFill: top.fillRatio, secondFill: second.fillRatio };
+  }
+
   const effectiveBlankMax = Math.max(0.18, Math.min(OMR_THRESHOLDS.BLANK_MAX, baseline + 0.10));
   const topContrast = top.markScore - baseline;
   const isFaintClearMark =
@@ -1070,6 +1077,7 @@ function classifyBubbleGroup(groupBubbles) {
     return { status: 'blank', selected: null, topFill: top.fillRatio, secondFill: second.fillRatio };
   }
   if (
+    second.fillRatio >= minFillRatio &&
     second.markScore >= Math.max(0.22, effectiveBlankMax) &&
     (second.markScore - baseline) >= 0.10 &&
     second.grayDrop >= 0.06 &&
@@ -1089,7 +1097,7 @@ function classifyBubbleGroup(groupBubbles) {
   return { status: 'marked', selected: top.bubble, topFill: top.fillRatio, secondFill: second.fillRatio };
 }
 
-function readDigitsSection(bubbles, colsCount) {
+export function readDigitsSection(bubbles, colsCount) {
   const digits = [];
   const warnings = [];
   const byCol = new Map();
@@ -1099,7 +1107,7 @@ function readDigitsSection(bubbles, colsCount) {
   }
   let seenMarked = false;
   for (let c = 0; c < colsCount; c++) {
-    const cls = classifyBubbleGroup(byCol.get(c) || []);
+    const cls = classifyBubbleGroup(byCol.get(c) || [], { useLocalPaperGray: true, minFillRatio: 0.14 });
     if (cls.status === 'marked') {
       seenMarked = true;
       digits.push(cls.selected.value);
@@ -1732,8 +1740,21 @@ export async function renderGradedSheetToBlob(warpedSource, template, omrResult,
   });
 
   const ctx = canvas.getContext('2d');
-  const name = studentMeta.name || 'Chưa khớp tên';
-  const className = studentMeta.className ? ` (${studentMeta.className})` : '';
+  const rawSubject = String(studentMeta.examSubject || '').trim();
+  const rawExamName = String(studentMeta.examName || '').trim();
+  const subjectPart = rawSubject ? (/^môn(?:\s|$)/i.test(rawSubject) ? rawSubject : `Môn ${rawSubject}`) : '';
+  const examLine = [subjectPart, rawExamName].filter(Boolean).join(' • ');
+
+  const rawName = String(studentMeta.name || '').trim();
+  const isPlaceholderName = !rawName || /^(ngoài danh sách(?: lớp)?|chưa khớp tên)$/i.test(rawName);
+  const rawClass = String(studentMeta.className || '').trim();
+  let studentLine = '';
+  if (!isPlaceholderName) {
+    studentLine = rawClass ? `${rawName} (${rawClass})` : rawName;
+  } else if (rawClass) {
+    studentLine = /^lớp(?:\s|$)/i.test(rawClass) ? rawClass : `Lớp ${rawClass}`;
+  }
+
   const sbd = studentMeta.sbd || omrResult?.sbd || '---';
   const examCode = gradeResult?.resolvedExamCode || omrResult?.examCode || '---';
   const totalScore = gradeResult?.totalScore ?? 0;
@@ -1743,12 +1764,28 @@ export async function renderGradedSheetToBlob(warpedSource, template, omrResult,
   const p2 = gradeResult?.part2?.score ?? 0;
   const p3 = gradeResult?.part3?.score ?? 0;
 
-  // Khung tổng kết điểm số sắc nét ở góc trên cùng bên trái
+  const drawFittedText = (text, x, y, maxW, weight, maxPx, minPx = 11) => {
+    let size = maxPx;
+    ctx.font = `${weight} ${size}px sans-serif`;
+    while (size > minPx && ctx.measureText(text).width > maxW) {
+      size = Math.max(minPx, size - 0.5);
+      ctx.font = `${weight} ${size}px sans-serif`;
+    }
+    ctx.fillText(text, x, y, maxW);
+  };
+
+  const leftLines = [];
+  if (examLine) leftLines.push({ text: examLine, color: '#475569', weight: 'bold', maxPx: 14, minPx: 10.5 });
+  if (studentLine) leftLines.push({ text: studentLine, color: '#0f172a', weight: 'bold', maxPx: 20, minPx: 12 });
+  leftLines.push({ text: `SBD: ${sbd}   •   Mã đề: ${examCode}`, color: '#334155', weight: '600', maxPx: 15, minPx: 11 });
+  leftLines.push({ text: `P.I: ${p1}đ   |   P.II: ${p2}đ   |   P.III: ${p3}đ`, color: '#0f766e', weight: 'bold', maxPx: 14.5, minPx: 11 });
+
+  // Khung tổng kết điểm số sắc nét ở góc trên cùng bên trái (đủ chỗ cho tối đa 4 dòng)
   ctx.save();
   const boxX = 20;
   const boxY = 16;
   const boxW = 640;
-  const boxH = 122;
+  const boxH = leftLines.length >= 4 ? 148 : 124;
 
   ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
   ctx.strokeStyle = '#0f766e';
@@ -1760,41 +1797,39 @@ export async function renderGradedSheetToBlob(warpedSource, template, omrResult,
 
   // Ô tổng điểm nổi bật bên phải khung
   const scoreBoxW = 172;
+  const scoreBoxX = boxX + boxW - scoreBoxW - 10;
+  const scoreCenterX = scoreBoxX + scoreBoxW / 2;
   ctx.fillStyle = '#0f766e';
   ctx.beginPath();
-  ctx.roundRect(boxX + boxW - scoreBoxW - 10, boxY + 10, scoreBoxW, boxH - 20, 10);
+  ctx.roundRect(scoreBoxX, boxY + 10, scoreBoxW, boxH - 20, 10);
   ctx.fill();
 
+  const scoreMidY = boxY + boxH / 2;
   ctx.fillStyle = '#ccfbf1';
   ctx.font = 'bold 14px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('TỔNG ĐIỂM', boxX + boxW - scoreBoxW / 2 - 10, boxY + 38);
+  ctx.fillText('TỔNG ĐIỂM', scoreCenterX, scoreMidY - 26);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 36px sans-serif';
-  ctx.fillText(`${totalScore}`, boxX + boxW - scoreBoxW / 2 - 10, boxY + 82, scoreBoxW - 16);
+  ctx.font = 'bold 38px sans-serif';
+  ctx.fillText(`${totalScore}`, scoreCenterX, scoreMidY + 16, scoreBoxW - 16);
 
   ctx.fillStyle = '#99f6e4';
   ctx.font = '600 13px sans-serif';
-  ctx.fillText(`/ ${maxScore} điểm`, boxX + boxW - scoreBoxW / 2 - 10, boxY + 104, scoreBoxW - 16);
+  ctx.fillText(`/ ${maxScore} điểm`, scoreCenterX, scoreMidY + 38, scoreBoxW - 16);
 
-  // Thông tin thí sinh & điểm từng phần bên trái (giới hạn maxWidth chống tràn đè sang ô tổng điểm)
+  // Thông tin kỳ thi, thí sinh & điểm từng phần bên trái (tự co chữ, không đè ô Tổng điểm)
   const leftMaxW = boxW - scoreBoxW - 44;
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 21px sans-serif';
-  const rawDisplayName = `${name}${className}`;
-  const displayName = rawDisplayName.length > 34 ? `${rawDisplayName.slice(0, 33)}…` : rawDisplayName;
-  ctx.fillText(displayName, boxX + 18, boxY + 40, leftMaxW);
-
-  ctx.fillStyle = '#334155';
-  ctx.font = '600 15px sans-serif';
-  ctx.fillText(`SBD: ${sbd}   •   Mã đề: ${examCode}`, boxX + 18, boxY + 72, leftMaxW);
-
-  ctx.fillStyle = '#0f766e';
-  ctx.font = 'bold 14.5px sans-serif';
-  const partText = `P.I: ${p1}đ   |   P.II: ${p2}đ   |   P.III: ${p3}đ`;
-  ctx.fillText(partText, boxX + 18, boxY + 104, leftMaxW);
+  const yPositions = leftLines.length === 4
+    ? [boxY + 32, boxY + 64, boxY + 97, boxY + 128]
+    : leftLines.length === 3
+      ? [boxY + 36, boxY + 70, boxY + 104]
+      : [boxY + 46, boxY + 88];
+  leftLines.forEach((line, i) => {
+    ctx.fillStyle = line.color;
+    drawFittedText(line.text, boxX + 18, yPositions[i], leftMaxW, line.weight, line.maxPx, line.minPx);
+  });
   ctx.restore();
 
   return await new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.9));

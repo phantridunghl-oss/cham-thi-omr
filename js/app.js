@@ -75,8 +75,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, exportAnswerKeyTemplateTxt, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportRosterTemplateTxt, exportScoresXlsx, exportStatsXlsx, exportScoresTxt } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.34.4';
-export const APP_VERSION_LABEL = 'v2.34.4';
+export const APP_VERSION = 'v2.34.7';
+export const APP_VERSION_LABEL = 'v2.34.7';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -344,6 +344,12 @@ let cameraIdleTimer = null;
 let torchSupported = false;
 let torchIsOn = false;
 let userManuallyToggledTorch = false;
+let torchAutoTurnedOn = false;
+let isProbingTorchBrightness = false;
+let lastTorchBrightProbeTs = 0;
+let torchProbeSeq = 0;
+const AUTO_TORCH_PROBE_INTERVAL_MS = 15000;
+const AUTO_TORCH_OFF_THRESHOLD = 90;
 let lowLightStreak = 0;
 let lastLightCheckTs = 0;
 const CAMERA_LENS_KEY = 'omr_camera_lens_id';
@@ -400,9 +406,15 @@ function sampleVideoBrightness(video) {
   return sum / total;
 }
 
-async function setCameraTorch(on, { isAuto = false } = {}) {
+async function setCameraTorch(on, { isAuto = false, isProbe = false } = {}) {
   const track = cameraStream?.getVideoTracks?.()[0];
   if (!track || !torchSupported) return false;
+  if (!isAuto) {
+    userManuallyToggledTorch = true;
+    torchAutoTurnedOn = false;
+    isProbingTorchBrightness = false;
+    torchProbeSeq++;
+  }
   try {
     await track.applyConstraints({ advanced: [{ torch: Boolean(on) }] });
     torchIsOn = Boolean(on);
@@ -412,12 +424,53 @@ async function setCameraTorch(on, { isAuto = false } = {}) {
       btn.textContent = torchIsOn ? 'Tắt đèn flash' : 'Bật đèn flash';
     }
     if (!isAuto) {
-      userManuallyToggledTorch = true;
       resetCameraIdleTimer();
+    } else if (torchIsOn) {
+      torchAutoTurnedOn = true;
+      lastTorchBrightProbeTs = performance.now();
+    } else if (!isProbe) {
+      torchAutoTurnedOn = false;
     }
     return true;
   } catch {
     return false;
+  }
+}
+
+async function probeAmbientLightForAutoTorchOff(video) {
+  if (isProbingTorchBrightness || !cameraStream || !torchSupported || !torchIsOn || !torchAutoTurnedOn || userManuallyToggledTorch) {
+    return;
+  }
+  const seq = ++torchProbeSeq;
+  isProbingTorchBrightness = true;
+  stableStartTime = null;
+  lastTorchBrightProbeTs = performance.now();
+  const cancelled = () => seq !== torchProbeSeq || !cameraStream || userManuallyToggledTorch;
+  try {
+    const offOk = await setCameraTorch(false, { isAuto: true, isProbe: true });
+    if (!offOk || cancelled()) return;
+    await new Promise((r) => setTimeout(r, 800));
+    if (cancelled()) return;
+    let sum = 0;
+    for (let i = 0; i < 3; i++) {
+      if (i > 0) {
+        await new Promise((r) => setTimeout(r, 100));
+        if (cancelled()) return;
+      }
+      sum += sampleVideoBrightness(video);
+    }
+    if (cancelled()) return;
+    if (sum / 3 >= AUTO_TORCH_OFF_THRESHOLD) {
+      torchAutoTurnedOn = false;
+      lowLightStreak = 0;
+    } else {
+      await setCameraTorch(true, { isAuto: true });
+    }
+  } finally {
+    if (seq === torchProbeSeq) {
+      isProbingTorchBrightness = false;
+      lastTorchBrightProbeTs = performance.now();
+    }
   }
 }
 
@@ -991,7 +1044,12 @@ function speakScoreVietnamese(record) {
     }
     items.push({ text: `${who}tổng điểm, ${scoreStr} điểm.`, pauseAfter: 0 });
   } else if (voiceEnabled) {
-    items.push({ text: `${who ? `${who}đạt` : 'Đạt'} ${scoreStr} điểm.`, pauseAfter: 0 });
+    const partScores = sectionScoreSentences(record);
+    if (partScores.length) {
+      partScores[partScores.length - 1] = { ...partScores[partScores.length - 1], pauseAfter: 700 };
+      items.push(...partScores);
+    }
+    items.push({ text: `${who}tổng điểm, ${scoreStr} điểm.`, pauseAfter: 0 });
   }
   if (items.length) sayVietnamese(items);
 }
@@ -2457,6 +2515,10 @@ async function startCamera(overrideDeviceId = null) {
     torchSupported = Boolean(track.getCapabilities?.().torch);
     torchIsOn = false;
     userManuallyToggledTorch = false;
+    torchAutoTurnedOn = false;
+    isProbingTorchBrightness = false;
+    lastTorchBrightProbeTs = 0;
+    torchProbeSeq++;
     lowLightStreak = 0;
     lastLightCheckTs = 0;
     document.getElementById('btn-torch').classList.toggle('hidden', !torchSupported);
@@ -2485,6 +2547,10 @@ function stopCamera(statusText = 'Nhấn "Bật camera" để bắt đầu quét
   torchSupported = false;
   torchIsOn = false;
   userManuallyToggledTorch = false;
+  torchAutoTurnedOn = false;
+  isProbingTorchBrightness = false;
+  lastTorchBrightProbeTs = 0;
+  torchProbeSeq++;
   lowLightStreak = 0;
   lastLightCheckTs = 0;
   document.getElementById('btn-switch-lens')?.classList.add('hidden');
@@ -2609,7 +2675,8 @@ function runCameraDetectionLoop(ts = 0) {
     const det = detectCornersOnVideoFrame(video, camTpl);
     if (det.foundCount > 0) lastCornerSeenTs = ts;
     const autoTorchEnabled = document.getElementById('toggle-auto-torch')?.checked;
-    if (autoTorchEnabled && torchSupported && !torchIsOn && !userManuallyToggledTorch && ts - lastLightCheckTs >= 400) {
+    const now = performance.now();
+    if (autoTorchEnabled && torchSupported && !torchIsOn && !userManuallyToggledTorch && !isProbingTorchBrightness && ts - lastLightCheckTs >= 400) {
       lastLightCheckTs = ts;
       const avgLight = sampleVideoBrightness(video);
       if ((!det.found && avgLight < 72) || avgLight < 58) {
@@ -2623,9 +2690,22 @@ function runCameraDetectionLoop(ts = 0) {
       } else {
         lowLightStreak = 0;
       }
+    } else if (
+      autoTorchEnabled &&
+      torchSupported &&
+      torchIsOn &&
+      torchAutoTurnedOn &&
+      !userManuallyToggledTorch &&
+      !isProbingTorchBrightness &&
+      !det.found &&
+      det.foundCount === 0 &&
+      !stableStartTime &&
+      !isCapturingNow &&
+      now - lastTorchBrightProbeTs >= AUTO_TORCH_PROBE_INTERVAL_MS
+    ) {
+      probeAmbientLightForAutoTorchOff(video);
     }
     const autoEnabled = document.getElementById('toggle-auto-capture')?.checked;
-    const now = performance.now();
 
     // Phiếu phải rời khung ít nhất 600ms thì mới tự chụp bài kế tiếp
     if (waitForSheetRemoval) {
@@ -2653,7 +2733,7 @@ function runCameraDetectionLoop(ts = 0) {
         stableStartTime = null;
         stabWrap.classList.add('hidden');
         pill.textContent = problem;
-      } else if (autoEnabled && !waitForSheetRemoval && now > autoCaptureCooldownUntil) {
+      } else if (autoEnabled && !waitForSheetRemoval && !isProbingTorchBrightness && now > autoCaptureCooldownUntil) {
         stabWrap.classList.remove('hidden');
         stabBar.style.width = `${Math.round(ratio * 100)}%`;
         pill.textContent = ratio >= 1 ? 'Đang chụp & chấm điểm...' : `Đã nhận đủ 4/4 góc — Giữ yên (${(heldMs / 1000).toFixed(1)}/0,5 giây)`;
@@ -3733,7 +3813,7 @@ async function exportGradedImagesZip() {
       tpl,
       r,
       r,
-      { name: r.studentName, className: r.className, sbd: r.sbd }
+      { name: r.studentName, className: r.className, sbd: r.sbd, examSubject: exam.subject, examName: exam.name }
     );
     if (!blob) continue;
 
@@ -3822,7 +3902,7 @@ async function exportGradedSheetsPdf() {
         tpl,
         r,
         r,
-        { name: r.studentName, className: r.className, sbd: r.sbd }
+        { name: r.studentName, className: r.className, sbd: r.sbd, examSubject: exam.subject, examName: exam.name }
       );
       if (!blob) continue;
 

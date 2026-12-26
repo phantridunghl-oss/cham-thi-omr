@@ -1,4 +1,4 @@
-# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.34.4
+# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.34.7
 
 Ứng dụng web tiến bộ (PWA) chấm phiếu trả lời trắc nghiệm **thuần JavaScript + HTML5 Canvas 2D**, hoạt động **100% ngoại tuyến** trên điện thoại và máy tính, không cần máy chủ, dữ liệu lưu riêng tư ngay trên thiết bị.
 
@@ -65,12 +65,15 @@ Bấm **Tải mẫu Excel (.xlsx)**, **Tải mẫu Word (.docx)** hoặc **Mẫu
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_30_1.ps1"
 ```
-3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.34.4` mới nhất (dữ liệu đã chấm không bị mất).
+3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.34.7` mới nhất (dữ liệu đã chấm không bị mất).
 
 ---
 
 ## Lịch sử phiên bản gần đây
 
+- **v2.34.7:** Cập nhật khung điểm trên phiếu trả bài xuất PDF/ZIP: thêm dòng đầu `Môn <môn> • <tên kỳ thi>`, bỏ chữ *Ngoài danh sách lớp / Chưa khớp tên* (chỉ hiện `Lớp ...` hoặc ẩn nếu không có lớp), tăng chiều cao khung 4 dòng và tự co chữ dài để không đè ô Tổng điểm.
+- **v2.34.6:** Tự tắt đèn flash khi đủ sáng (chỉ áp dụng khi flash do app tự bật: sau mỗi 15 giây lúc không có phiếu trong khung sẽ tắt thử 800ms, đo sáng 3 lần, trung bình >= 90 giữ tắt, dưới 90 bật lại ngay, không tự chụp và không hiện thông báo trong lúc tắt thử).
+- **v2.34.5:** Khi bật *Âm báo & Đọc điểm* (không bật đọc câu sai), đọc điểm từng phần trước rồi mới đọc SBD và tổng điểm; chống nhận nhầm SBD/Mã đề khi bị bóng đổ (so độ tối theo nền giấy quanh từng ô `paperGray` và yêu cầu `fillRatio >= 0.14`, giữ nguyên cách chấm Phần I–III).
 - **v2.34.4:** Gọn giao diện: gộp 4 nút tải file mẫu ở Đáp án và Danh sách học sinh vào menu **Tải file mẫu**; ở Bảng điểm giữ 3 nút chính (**Xuất Excel**, **Xuất phiếu trả bài (.pdf)**, **Sao chép báo cáo (Zalo)**) và gộp các nút còn lại vào menu **Khác** (giữ nguyên toàn bộ tính năng).
 - **v2.34.3:** Đổi chế độ camera thường sang tỷ lệ `4:3` (`1920x1440`, giữ zoom `1x`) để không bị phóng to cắt khung; đổi nhãn tùy chọn thành **Cam góc rộng (0.5x)**.
 - **v2.34.2:** Sửa ô chọn giọng đọc (`#select-read-voice`) bị tràn khung trên màn hình rộng 360px (thêm `min-w-0`, `flex-wrap` cho hàng chứa và bổ sung quy tắc `max-w-[235px]` trong `css/style.css`).
