@@ -1,5 +1,5 @@
-const APP_VERSION = 'v2.33.2';
-const CACHE_NAME = 'omr-pure-v2.33.2';
+const APP_VERSION = 'v2.34.0';
+const CACHE_NAME = 'omr-pure-v2.34.0';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -18,6 +18,10 @@ const APP_SHELL_ASSETS = [
   './js/template-io.js',
   './js/excel-key.js',
   './js/template-autodetect.js',
+  './js/offline-voice.js',
+  './audio/sprites.json',
+  './audio/vi-nu.mp3',
+  './audio/vi-nam.mp3',
   './vendor/jspdf.umd.min.js',
   './vendor/pdf.min.js',
   './vendor/pdf.worker.min.js',

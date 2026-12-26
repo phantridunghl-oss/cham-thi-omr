@@ -25,6 +25,16 @@ import {
 } from './templates.js';
 
 import {
+  BUNDLED_VOICES,
+  bindBundledAudioUnlock,
+  unlockBundledAudio,
+  getBundledVoiceProfile,
+  preloadBundledVoice,
+  speakBundledItems,
+  stopBundledSpeech
+} from './offline-voice.js';
+
+import {
   createDefaultScoringConfig,
   calculateMaxScore,
   normalizeTrueFalseValue,
@@ -64,8 +74,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, exportAnswerKeyTemplateTxt, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportRosterTemplateTxt, exportScoresXlsx, exportStatsXlsx, exportScoresTxt } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.33.2';
-export const APP_VERSION_LABEL = 'v2.33.2';
+export const APP_VERSION = 'v2.34.0';
+export const APP_VERSION_LABEL = 'v2.34.0';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -764,15 +774,33 @@ function stopVietnameseSpeech() {
     clearTimeout(speechPauseTimer);
     speechPauseTimer = null;
   }
+  stopBundledSpeech();
   try { window.speechSynthesis?.cancel(); } catch {}
 }
 
+const LEGACY_PRESET_MAP = {
+  '': 'bundled:nu',
+  'preset:nu_chuan': 'bundled:nu',
+  'preset:nu_nhe': 'bundled:nu',
+  'preset:nam_tram': 'bundled:nam',
+  'preset:nam_ro': 'bundled:nam',
+  'preset:cham_ro': 'bundled:nu_cham'
+};
+
 function getSavedSpeechVoiceURI() {
-  try { return localStorage.getItem(SPEECH_VOICE_KEY) || ''; } catch { return ''; }
+  try {
+    const raw = localStorage.getItem(SPEECH_VOICE_KEY) || '';
+    if (Object.prototype.hasOwnProperty.call(LEGACY_PRESET_MAP, raw)) {
+      return LEGACY_PRESET_MAP[raw];
+    }
+    return raw;
+  } catch {
+    return 'bundled:nu';
+  }
 }
 
 function setSavedSpeechVoiceURI(uri) {
-  try { localStorage.setItem(SPEECH_VOICE_KEY, uri || ''); } catch {}
+  try { localStorage.setItem(SPEECH_VOICE_KEY, uri || 'bundled:nu'); } catch {}
 }
 
 function isVietnameseVoice(v) {
@@ -781,52 +809,34 @@ function isVietnameseVoice(v) {
   return lang.startsWith('vi') || /viet|tiếng việt|hoaimy|namminh|linh/i.test(name);
 }
 
-const SPEECH_VOICE_PRESETS = [
-  { id: 'preset:nu_chuan', label: 'Giọng Nữ chuẩn (rõ ràng)', gender: 'female', pitch: 1.06, rateMul: 1.0 },
-  { id: 'preset:nu_nhe', label: 'Giọng Nữ cao, nhẹ nhàng', gender: 'female', pitch: 1.22, rateMul: 0.98 },
-  { id: 'preset:nam_tram', label: 'Giọng Nam trầm, ấm', gender: 'male', pitch: 0.78, rateMul: 0.96 },
-  { id: 'preset:nam_ro', label: 'Giọng Nam rõ, dứt khoát', gender: 'male', pitch: 0.88, rateMul: 1.04 },
-  { id: 'preset:cham_ro', label: 'Giọng Đọc chậm, rõ từng câu', gender: 'any', pitch: 1.0, rateMul: 0.84 }
-];
-
 function getSelectedSpeechProfile() {
   const savedUri = getSavedSpeechVoiceURI();
-  const preset = SPEECH_VOICE_PRESETS.find((p) => p.id === savedUri) || null;
+  const bundled = getBundledVoiceProfile(savedUri);
+  if (bundled) {
+    return { bundled, voice: null, pitch: 1.0, rateMul: bundled.rateMul };
+  }
   const voices = ('speechSynthesis' in window) ? (window.speechSynthesis.getVoices?.() || []) : [];
   const viVoices = voices.filter(isVietnameseVoice);
-
-  if (preset) {
-    let voice = null;
-    if (preset.gender === 'male') {
-      voice = viVoices.find((v) => /namminh|male|nam|an/i.test(v.name || '')) || viVoices[0] || null;
-    } else if (preset.gender === 'female') {
-      voice = viVoices.find((v) => /hoaimy|linh|female|nữ|nu/i.test(v.name || '')) || viVoices[0] || null;
-    } else {
-      voice = viVoices[0] || null;
-    }
-    return { voice, pitch: preset.pitch, rateMul: preset.rateMul };
-  }
-
   if (savedUri && voices.length) {
     const matched = voices.find((v) => v.voiceURI === savedUri || v.name === savedUri);
-    if (matched) return { voice: matched, pitch: 1.0, rateMul: 1.0 };
+    if (matched) return { bundled: null, voice: matched, pitch: 1.0, rateMul: 1.0 };
   }
-  return { voice: viVoices[0] || null, pitch: 1.0, rateMul: 1.0 };
+  return { bundled: BUNDLED_VOICES[0], voice: viVoices[0] || null, pitch: 1.0, rateMul: 1.0 };
 }
 
 function populateSpeechVoiceSelect() {
+  bindBundledAudioUnlock();
   const sel = document.getElementById('select-read-voice');
   if (!sel) return;
   const voices = ('speechSynthesis' in window) ? (window.speechSynthesis.getVoices?.() || []) : [];
   const savedUri = getSavedSpeechVoiceURI();
   const viVoices = voices.filter(isVietnameseVoice);
 
-  const presetOpts = [
-    '<option value="">Mặc định (Tiếng Việt chuẩn)</option>',
-    ...SPEECH_VOICE_PRESETS.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.label)}</option>`)
-  ];
+  const bundledOpts = BUNDLED_VOICES.map(
+    (p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.label)}</option>`
+  );
+  let html = `<optgroup label="Giọng chuẩn đóng gói (đồng bộ iOS / Android / PC)">${bundledOpts.join('')}</optgroup>`;
 
-  let html = `<optgroup label="Giọng đọc cài sẵn">${presetOpts.join('')}</optgroup>`;
   const sysList = viVoices.length ? viVoices : voices.slice(0, 12);
   if (sysList.length) {
     const sysOpts = sysList.map((v) => {
@@ -834,28 +844,22 @@ function populateSpeechVoiceSelect() {
       const label = `${cleanName}${v.lang ? ` (${v.lang})` : ''}`;
       return `<option value="${escapeHtml(v.voiceURI)}">${escapeHtml(label)}</option>`;
     });
-    html += `<optgroup label="Giọng trên thiết bị">${sysOpts.join('')}</optgroup>`;
+    html += `<optgroup label="Giọng trên thiết bị (TTS hệ thống)">${sysOpts.join('')}</optgroup>`;
   }
   sel.innerHTML = html;
 
-  const isPreset = SPEECH_VOICE_PRESETS.some((p) => p.id === savedUri);
+  const isBundled = BUNDLED_VOICES.some((p) => p.id === savedUri);
   const isSys = sysList.some((v) => v.voiceURI === savedUri);
-  sel.value = (isPreset || isSys) ? savedUri : '';
+  sel.value = (isBundled || isSys) ? savedUri : BUNDLED_VOICES[0].id;
+
+  const activeBundled = getBundledVoiceProfile(sel.value);
+  if (activeBundled) {
+    preloadBundledVoice(activeBundled.voice).catch(() => {});
+  }
 }
 
-function sayVietnamese(items) {
+function speakWithSystemTTS(queue, { voice, pitch, rate, seq }) {
   if (!('speechSynthesis' in window)) return showToast('Thiết bị này không hỗ trợ đọc giọng nói.');
-  stopVietnameseSpeech();
-  const seq = speechSeqId;
-  const profile = getSelectedSpeechProfile();
-  const baseRate = getSpeechRate();
-  const rate = Math.max(0.5, Math.min(2.0, Math.round(baseRate * profile.rateMul * 100) / 100));
-  const voice = profile.voice;
-  const queue = (items || [])
-    .map((item) => typeof item === 'string' ? { text: item, pauseAfter: 550 } : item)
-    .filter((item) => item && String(item.text || '').trim());
-  if (!queue.length) return;
-
   const speakAt = (idx) => {
     if (seq !== speechSeqId || idx >= queue.length) return;
     try {
@@ -868,7 +872,7 @@ function sayVietnamese(items) {
         utter.lang = 'vi-VN';
       }
       utter.rate = rate;
-      utter.pitch = profile.pitch;
+      utter.pitch = pitch;
       let finished = false;
       const next = () => {
         if (finished || seq !== speechSeqId) return;
@@ -886,6 +890,36 @@ function sayVietnamese(items) {
     } catch {}
   };
   speakAt(0);
+}
+
+function sayVietnamese(items) {
+  unlockBundledAudio();
+  stopVietnameseSpeech();
+  const seq = speechSeqId;
+  const profile = getSelectedSpeechProfile();
+  const baseRate = getSpeechRate();
+  const rate = Math.max(0.5, Math.min(2.0, Math.round(baseRate * profile.rateMul * 100) / 100));
+  const queue = (items || [])
+    .map((item) => typeof item === 'string' ? { text: item, pauseAfter: 550 } : item)
+    .filter((item) => item && String(item.text || '').trim());
+  if (!queue.length) return;
+
+  if (profile.bundled) {
+    speakBundledItems(queue, { profileId: profile.bundled.id, baseRate })
+      .then((handled) => {
+        if (!handled && seq === speechSeqId) {
+          speakWithSystemTTS(queue, { voice: profile.voice, pitch: profile.pitch, rate, seq });
+        }
+      })
+      .catch(() => {
+        if (seq === speechSeqId) {
+          speakWithSystemTTS(queue, { voice: profile.voice, pitch: profile.pitch, rate, seq });
+        }
+      });
+    return;
+  }
+
+  speakWithSystemTTS(queue, { voice: profile.voice, pitch: profile.pitch, rate, seq });
 }
 
 function readWrongAnswers(record) {
