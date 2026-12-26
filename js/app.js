@@ -75,8 +75,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, exportAnswerKeyTemplateTxt, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportRosterTemplateTxt, exportScoresXlsx, exportStatsXlsx, exportScoresTxt } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.34.3';
-export const APP_VERSION_LABEL = 'v2.34.3';
+export const APP_VERSION = 'v2.34.4';
+export const APP_VERSION_LABEL = 'v2.34.4';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -5276,6 +5276,7 @@ function bootApp() {
 
   try {
     bindEvents();
+    bindActionMenus();
   } catch (err) {
     console.error('Lỗi gắn sự kiện giao diện:', err);
   }
@@ -5301,6 +5302,42 @@ function bootApp() {
   }
 
   // Lõi Pure JS Canvas 2D sẵn sàng tức thì, không cần tải OpenCV.js nặng
+}
+
+
+function bindActionMenus() {
+  document.querySelectorAll('details.action-menu').forEach((menu) => {
+    menu.addEventListener('toggle', () => {
+      const panel = menu.querySelector('.action-menu-panel');
+      if (!menu.open) {
+        if (panel) { panel.style.left = ''; panel.style.right = ''; }
+        return;
+      }
+      document.querySelectorAll('details.action-menu[open]').forEach((other) => {
+        if (other !== menu) other.open = false;
+      });
+      if (panel) {
+        panel.style.left = '0';
+        panel.style.right = 'auto';
+        const r = panel.getBoundingClientRect();
+        if (r.right > window.innerWidth - 8) {
+          panel.style.left = 'auto';
+          panel.style.right = '0';
+        }
+      }
+    });
+  });
+  document.addEventListener('click', (e) => {
+    const clickedItem = e.target.closest?.('.action-menu-item');
+    if (clickedItem) {
+      const parentMenu = clickedItem.closest('details.action-menu');
+      if (parentMenu) parentMenu.open = false;
+      return;
+    }
+    if (!e.target.closest?.('details.action-menu')) {
+      document.querySelectorAll('details.action-menu[open]').forEach((m) => { m.open = false; });
+    }
+  });
 }
 
 if (document.readyState === 'loading') {

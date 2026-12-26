@@ -466,3 +466,34 @@ html[data-font="serif"] body { font-family: 'Noto Serif', 'Times New Roman', ser
 .bg-teal-700 { background-color: #0f766e; }
 .hover\:bg-teal-800:hover { background-color: #115e59; }
 .max-w-\[235px\] { max-width: min(235px, 100%); }
+/* Menu thả xuống gọn cho nhóm nút Tải file mẫu và Khác */
+.action-menu > summary { list-style: none; }
+.action-menu > summary::-webkit-details-marker { display: none; }
+.action-menu-panel {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 40;
+  min-width: 205px;
+  max-width: calc(100vw - 24px);
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 4px;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.action-menu-item {
+  width: 100%;
+  text-align: left;
+  min-height: 2.25rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #1e293b;
+  background: transparent;
+}
+.action-menu-item:hover { background: #f1f5f9; }

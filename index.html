@@ -29,7 +29,7 @@
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-1.5">
           <h1 class="font-bold text-slate-900 leading-tight text-base">Chấm Thi OMR</h1>
-          <button type="button" data-app-version-badge title="Bấm để xóa bộ nhớ đệm cũ và tải lại bản mới nhất" class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition shrink-0">v2.34.3</button>
+          <button type="button" data-app-version-badge title="Bấm để xóa bộ nhớ đệm cũ và tải lại bản mới nhất" class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition shrink-0">v2.34.4</button>
         </div>
         <p class="text-xs text-slate-500 leading-snug mt-0.5">Chấm trắc nghiệm ngoại tuyến</p>
       </div>
@@ -75,7 +75,7 @@
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5 min-w-0">
             <h2 id="header-title" class="text-sm sm:text-base lg:text-lg font-bold text-slate-900 truncate">Kỳ thi &amp; Đáp án</h2>
-            <button id="btn-app-version" type="button" data-app-version-badge title="Bấm để xóa bộ nhớ đệm cũ và tải lại bản mới nhất" class="shrink-0 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition">v2.34.3</button>
+            <button id="btn-app-version" type="button" data-app-version-badge title="Bấm để xóa bộ nhớ đệm cũ và tải lại bản mới nhất" class="shrink-0 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 active:scale-95 transition">v2.34.4</button>
           </div>
           <p id="header-active-exam" class="text-xs text-slate-500 truncate">Kỳ thi mới</p>
         </div>
@@ -274,10 +274,18 @@
                 </button>
                 <button id="btn-toggle-excel-paste" type="button" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-semibold">Dán từ Excel</button>
                 <label class="btn-wrap cursor-pointer min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold inline-flex items-center">Tải file đáp án (Excel, Word, TXT)<input id="input-excel-key" type="file" accept=".docx,.doc,.xlsx,.xls,.csv,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/plain" class="hidden"></label>
-                <button id="btn-export-key-template-xlsx" type="button" title="Tải file Excel (.xlsx) mẫu sẵn 4 mã đề theo đúng số câu của kỳ thi này" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-xs font-semibold">Tải mẫu Excel (.xlsx)</button>
-                <button id="btn-export-key-template-docx" type="button" title="Tải file Word (.docx) mẫu sẵn 4 mã đề theo đúng số câu của kỳ thi này" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 text-xs font-semibold">Tải mẫu Word (.docx)</button>
-                <button id="btn-export-key-template-csv" type="button" title="Tải file CSV mẫu (hoạt động ngoại tuyến 100%)" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-semibold">Mẫu CSV</button>
-                <button id="btn-export-key-template-txt" type="button" title="Tải file TXT mẫu mở nhanh bằng Notepad (ngoại tuyến 100%)" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-semibold">Mẫu TXT</button>
+                <details class="action-menu relative inline-block">
+                  <summary class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-slate-100 text-slate-800 border border-slate-300 hover:bg-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer select-none">
+                    <span>Tải file mẫu</span>
+                    <span aria-hidden="true" class="text-[10px] leading-none">▾</span>
+                  </summary>
+                  <div class="action-menu-panel">
+                    <button id="btn-export-key-template-xlsx" type="button" title="Tải file Excel (.xlsx) mẫu sẵn 4 mã đề theo đúng số câu của kỳ thi này" class="action-menu-item">Mẫu Excel (.xlsx)</button>
+                    <button id="btn-export-key-template-docx" type="button" title="Tải file Word (.docx) mẫu sẵn 4 mã đề theo đúng số câu của kỳ thi này" class="action-menu-item">Mẫu Word (.docx)</button>
+                    <button id="btn-export-key-template-csv" type="button" title="Tải file CSV mẫu (hoạt động ngoại tuyến 100%)" class="action-menu-item">Mẫu CSV</button>
+                    <button id="btn-export-key-template-txt" type="button" title="Tải file TXT mẫu mở nhanh bằng Notepad (ngoại tuyến 100%)" class="action-menu-item">Mẫu TXT</button>
+                  </div>
+                </details>
                 <button id="btn-export-practice-key" type="button" title="Xuất tệp đáp án riêng (không kèm danh sách lớp và bảng điểm) để học sinh tự chấm tại nhà" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 text-xs font-bold">Xuất đáp án luyện tập</button>
                 <label class="btn-wrap cursor-pointer min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-violet-50 text-violet-800 border border-violet-200 hover:bg-violet-100 text-xs font-semibold inline-flex items-center">Nạp tệp .key.json<input id="input-import-practice-key" type="file" accept=".json,.txt,text/plain" class="hidden"></label>
                 <button id="btn-delete-code" type="button" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 text-xs font-medium">Xóa mã này</button>
@@ -317,10 +325,18 @@
 
             <div class="flex flex-wrap items-center gap-2">
               <label class="btn-wrap cursor-pointer min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold inline-flex items-center">Tải file danh sách (Excel, Word, TXT)<input id="input-roster-file" type="file" accept=".docx,.doc,.xlsx,.xls,.csv,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/plain" class="hidden"></label>
-              <button id="btn-export-roster-template-xlsx" type="button" title="Tải file Excel (.xlsx) mẫu danh sách thí sinh" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-xs font-semibold">Tải mẫu Excel (.xlsx)</button>
-              <button id="btn-export-roster-template-docx" type="button" title="Tải file Word (.docx) mẫu danh sách thí sinh" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 text-xs font-semibold">Tải mẫu Word (.docx)</button>
-              <button id="btn-export-roster-template-csv" type="button" title="Tải file CSV mẫu danh sách thí sinh (ngoại tuyến 100%)" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-semibold">Mẫu CSV</button>
-              <button id="btn-export-roster-template-txt" type="button" title="Tải file TXT mẫu danh sách thí sinh (ngoại tuyến 100%)" class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-semibold">Mẫu TXT</button>
+              <details class="action-menu relative inline-block">
+                <summary class="min-h-[2.25rem] px-3 py-1.5 rounded-lg bg-slate-100 text-slate-800 border border-slate-300 hover:bg-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <span>Tải file mẫu</span>
+                  <span aria-hidden="true" class="text-[10px] leading-none">▾</span>
+                </summary>
+                <div class="action-menu-panel">
+                  <button id="btn-export-roster-template-xlsx" type="button" title="Tải file Excel (.xlsx) mẫu danh sách thí sinh" class="action-menu-item">Mẫu Excel (.xlsx)</button>
+                  <button id="btn-export-roster-template-docx" type="button" title="Tải file Word (.docx) mẫu danh sách thí sinh" class="action-menu-item">Mẫu Word (.docx)</button>
+                  <button id="btn-export-roster-template-csv" type="button" title="Tải file CSV mẫu danh sách thí sinh (ngoại tuyến 100%)" class="action-menu-item">Mẫu CSV</button>
+                  <button id="btn-export-roster-template-txt" type="button" title="Tải file TXT mẫu danh sách thí sinh (ngoại tuyến 100%)" class="action-menu-item">Mẫu TXT</button>
+                </div>
+              </details>
             </div>
 
             <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
@@ -796,14 +812,22 @@
             <p class="text-xs text-slate-500 mt-0.5 leading-relaxed">Tự động đối chiếu Họ tên theo SBD • Bấm vào dòng thí sinh để xem ảnh phiếu và sửa thủ công.</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <button id="btn-copy-zalo-report" type="button" class="min-h-[2.25rem] px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm">Sao chép báo cáo (Zalo)</button>
             <button id="btn-export-xlsx" type="button" class="min-h-[2.25rem] px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">Xuất Excel (.xlsx)</button>
-            <button id="btn-export-stats-xlsx" type="button" title="Xuất file Excel thống kê 4 trang: Tổng quan, So sánh lớp, Phổ điểm và Câu sai nhiều" class="min-h-[2.25rem] px-3.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold shadow-sm">Xuất thống kê (.xlsx)</button>
-            <button id="btn-export-csv" type="button" class="min-h-[2.25rem] px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold">Xuất CSV</button>
-            <button id="btn-export-txt" type="button" class="min-h-[2.25rem] px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold">Xuất TXT</button>
             <button id="btn-export-pdf" type="button" class="min-h-[2.25rem] px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm">Xuất phiếu trả bài (.pdf)</button>
-            <button id="btn-export-zip" type="button" class="min-h-[2.25rem] px-3.5 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold shadow-sm">Xuất phiếu trả bài (.zip)</button>
-            <button id="btn-open-backup-modal-tab4" type="button" class="min-h-[2.25rem] px-3.5 py-1.5 rounded-xl border border-brand-200 bg-brand-50 text-brand-800 hover:bg-brand-100 text-xs font-bold">Sao lưu / Khôi phục (.json)</button>
+            <button id="btn-copy-zalo-report" type="button" class="min-h-[2.25rem] px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm">Sao chép báo cáo (Zalo)</button>
+            <details class="action-menu relative inline-block">
+              <summary class="min-h-[2.25rem] px-3.5 py-1.5 rounded-xl bg-slate-100 text-slate-800 border border-slate-300 hover:bg-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer select-none">
+                <span>Khác</span>
+                <span aria-hidden="true" class="text-[10px] leading-none">▾</span>
+              </summary>
+              <div class="action-menu-panel">
+                <button id="btn-export-stats-xlsx" type="button" title="Xuất file Excel thống kê 4 trang: Tổng quan, So sánh lớp, Phổ điểm và Câu sai nhiều" class="action-menu-item">Xuất thống kê (.xlsx)</button>
+                <button id="btn-export-zip" type="button" class="action-menu-item">Xuất phiếu trả bài (.zip)</button>
+                <button id="btn-export-csv" type="button" class="action-menu-item">Xuất CSV</button>
+                <button id="btn-export-txt" type="button" class="action-menu-item">Xuất TXT</button>
+                <button id="btn-open-backup-modal-tab4" type="button" class="action-menu-item">Sao lưu / Khôi phục (.json)</button>
+              </div>
+            </details>
           </div>
         </div>
 
@@ -1516,9 +1540,9 @@
                 <li><strong>Tạo kỳ thi mới:</strong> Bấm <em>Tạo kỳ thi mới</em>, nhập tên kỳ thi, môn học và chọn đúng mẫu phiếu đã in phát cho học sinh, sau đó bấm <em>Lưu kỳ thi</em>.</li>
                 <li><strong>Cấu hình &amp; Thang điểm:</strong> Điều chỉnh số câu chấm thực tế và điểm cho từng phần (Phần I: ABCD; Phần II: Đúng/Sai lũy tiến 1–4 ý; Phần III: Trả lời ngắn hỗ trợ dấu <code>-</code> và <code>,</code>). Bấm <em>Lưu cấu hình kỳ thi</em> để áp dụng.</li>
                 <li><strong>Chế độ 1 mã đề:</strong> Khi bật, ứng dụng dùng bộ đáp án duy nhất để chấm điểm ngay cả khi học sinh bỏ trống hoặc tô sai mã đề.</li>
-                <li><strong>5 cách nhập đáp án:</strong> Chọn trực tiếp từng ô; <em>Tải file đáp án (Excel .xlsx, Word .docx, CSV)</em> — hỗ trợ bấm <em>Tải mẫu Excel / Word / CSV</em> tạo sẵn 4 mã đề theo đúng số câu của kỳ thi để giáo viên điền rồi đưa lên; <em>Quét phiếu đáp án mẫu</em> (dùng cho tờ phiếu trắc nghiệm có 4 góc định vị đã tô sẵn đáp án, không đọc ảnh bảng chữ in); <em>Dán nhanh / Quét bảng đáp án</em>; hoặc <em>Dán từ Excel</em> cho 1 hay nhiều mã đề.</li>
+                <li><strong>5 cách nhập đáp án:</strong> Chọn trực tiếp từng ô; <em>Tải file đáp án (Excel, Word, TXT)</em> — hỗ trợ mở menu <em>Tải file mẫu</em> (Excel / Word / CSV / TXT) tạo sẵn 4 mã đề theo đúng số câu của kỳ thi để giáo viên điền rồi đưa lên; <em>Quét phiếu đáp án mẫu</em> (dùng cho tờ phiếu trắc nghiệm có 4 góc định vị đã tô sẵn đáp án, không đọc ảnh bảng chữ in); <em>Dán nhanh / Quét bảng đáp án</em>; hoặc <em>Dán từ Excel</em> cho 1 hay nhiều mã đề.</li>
                 <li><strong>Xuất/Nạp đáp án luyện tập (.key.json):</strong> Xuất riêng đáp án (không kèm danh sách lớp hay bảng điểm) để học sinh nạp vào tự chấm tại nhà.</li>
-                <li><strong>Danh sách lớp:</strong> Bấm <em>Tải file danh sách (Excel, Word, CSV)</em> hoặc tải sẵn <em>Mẫu Excel / Word / CSV</em> gồm 3 cột <code>SBD | Họ và tên | Lớp</code> (hỗ trợ cả file có cột STT hoặc tách Họ đệm / Tên), hoặc dán trực tiếp từ Excel để tự động ghép tên và lớp khi quét phiếu.</li>
+                <li><strong>Danh sách lớp:</strong> Bấm <em>Tải file danh sách (Excel, Word, TXT)</em> hoặc mở menu <em>Tải file mẫu</em> (Excel / Word / CSV / TXT) gồm 3 cột <code>SBD | Họ và tên | Lớp</code> (hỗ trợ cả file có cột STT hoặc tách Họ đệm / Tên), hoặc dán trực tiếp từ Excel để tự động ghép tên và lớp khi quét phiếu.</li>
               </ul>
             </div>
           </details>
@@ -1773,7 +1797,7 @@
               <ul>
                 <li><strong>Thống kê &amp; Phân tích:</strong> Xem tổng số bài đã chấm, điểm trung bình, điểm cao nhất/thấp nhất, tỉ lệ đạt từ 50% trở lên, biểu đồ phổ điểm và danh sách câu làm sai nhiều (cảnh báo đỏ nếu sai trên 80%).</li>
                 <li><strong>Lọc &amp; Xóa nhanh:</strong> Lọc theo nhóm điểm (<em>Dưới trung bình</em>, <em>Khá/Giỏi</em>, <em>Cần kiểm tra</em>); tích chọn để xóa nhiều bài hoặc dùng <em>Xóa nhanh theo nhóm</em> (trùng SBD, đọc lỗi, 0 điểm, toàn bộ). Có nút <em>Hoàn tác</em> nếu lỡ xóa nhầm.</li>
-                <li><strong>Xuất báo cáo:</strong> Bấm <em>Sao chép báo cáo (Zalo)</em> để lấy nhanh tin nhắn tổng kết gửi nhóm; <em>Xuất Excel (.xlsx)</em> (tách sẵn từng lớp 1 trang tính, giữ số 0 đầu SBD) hoặc <em>Xuất CSV</em>; hoặc <em>Xuất phiếu trả bài (.zip)</em> gồm ảnh phiếu đã chấm kèm khung tổng điểm cho từng học sinh.</li>
+                <li><strong>Xuất báo cáo:</strong> Bấm <em>Xuất Excel (.xlsx)</em> (tách sẵn từng lớp 1 trang tính, giữ số 0 đầu SBD), <em>Xuất phiếu trả bài (.pdf)</em> hoặc <em>Sao chép báo cáo (Zalo)</em>; mở menu <em>Khác</em> để <em>Xuất thống kê (.xlsx)</em>, <em>Xuất phiếu trả bài (.zip)</em>, <em>Xuất CSV</em>, <em>Xuất TXT</em> hoặc <em>Sao lưu / Khôi phục (.json)</em>.</li>
                 <li><strong>Sao lưu / Khôi phục (.json):</strong> Xuất toàn bộ kỳ thi, đáp án, danh sách lớp, bảng điểm, mẫu phiếu và tọa độ căn chỉnh ra tệp <code>.json</code>. Khi nạp sang máy khác, bạn có thể chọn <em>Gộp thêm</em> hoặc <em>Ghi đè toàn bộ</em>.</li>
               </ul>
             </div>
@@ -1791,7 +1815,7 @@
               <ul>
                 <li><strong>Mẹo chụp chuẩn:</strong> Đặt phiếu trên mặt phẳng tối màu, đủ sáng đều (tránh bóng tay/điện thoại che mất ô tô), giữ điện thoại song song với mặt giấy và thấy trọn vẹn 4 ô vuông đen ở 4 góc.</li>
                 <li><strong>Không mở được Camera trực tiếp:</strong> Cần mở ứng dụng qua đường dẫn bảo mật (<code>https://</code>) và cấp quyền camera trong cài đặt trình duyệt. Bạn vẫn có thể chuyển sang tab <em>Tải ảnh</em> → <em>Chụp ảnh (Điện thoại)</em>.</li>
-                <li><strong>Khi có bản cập nhật mới:</strong> Bấm vào nhãn phiên bản (VD: <code>v2.34.3</code>) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và tải lại phiên bản mới nhất. Dữ liệu đã chấm không bị mất.</li>
+                <li><strong>Khi có bản cập nhật mới:</strong> Bấm vào nhãn phiên bản (VD: <code>v2.34.4</code>) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và tải lại phiên bản mới nhất. Dữ liệu đã chấm không bị mất.</li>
               </ul>
             </div>
           </details>
