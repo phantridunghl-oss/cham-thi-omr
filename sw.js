@@ -1,5 +1,5 @@
-const APP_VERSION = 'v2.34.0';
-const CACHE_NAME = 'omr-pure-v2.34.0';
+const APP_VERSION = 'v2.34.1';
+const CACHE_NAME = 'omr-pure-v2.34.1';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -73,7 +73,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_NAME)
+            .filter((key) => key.startsWith('omr-pure-') && key !== CACHE_NAME)
             .map((key) => caches.delete(key))
         )
       )
