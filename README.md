@@ -1,4 +1,4 @@
-# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.34.1
+# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.34.2
 
 Ứng dụng web tiến bộ (PWA) chấm phiếu trả lời trắc nghiệm **thuần JavaScript + HTML5 Canvas 2D**, hoạt động **100% ngoại tuyến** trên điện thoại và máy tính, không cần máy chủ, dữ liệu lưu riêng tư ngay trên thiết bị.
 
@@ -65,12 +65,13 @@ Bấm **Tải mẫu Excel (.xlsx)**, **Tải mẫu Word (.docx)** hoặc **Mẫu
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_30_1.ps1"
 ```
-3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.34.1` mới nhất (dữ liệu đã chấm không bị mất).
+3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.34.2` mới nhất (dữ liệu đã chấm không bị mất).
 
 ---
 
 ## Lịch sử phiên bản gần đây
 
+- **v2.34.2:** Sửa ô chọn giọng đọc (`#select-read-voice`) bị tràn khung trên màn hình rộng 360px (thêm `min-w-0`, `flex-wrap` cho hàng chứa và bổ sung quy tắc `max-w-[235px]` trong `css/style.css`).
 - **v2.34.1:** Sửa lỗi thiếu import `detectFiducialCornersPartial` trong `js/app.js` khi tải ảnh/PDF ở mục Tạo mẫu phiếu; giới hạn `sw.js` chỉ xóa cache có tiền tố `omr-pure-` khi kích hoạt bản mới và đồng bộ nhãn phiên bản `v2.34.1`.
 - **v2.33.2:** Thêm sẵn 5 kiểu giọng đọc tiếng Việt trong mục Chọn giọng đọc (Nữ chuẩn, Nữ cao nhẹ, Nam trầm ấm, Nam rõ dứt khoát, Đọc chậm rõ từng câu) kèm phát nghe thử ngay khi chọn.
 - **v2.33.0:** Thêm nút **Xuất toàn bộ dữ liệu (.txt)** trong hộp thoại Sao lưu/Khôi phục để dễ gửi Zalo sang ĐT/PC mới; thêm **Xuất thống kê (.xlsx)** (4 trang: Tổng quan, So sánh lớp, Phổ điểm, Thống kê câu sai); bổ sung mục **Hướng dẫn trực quan trên Điện thoại** với 3 sơ đồ màn hình điện thoại có mũi tên đỏ đánh số chỉ từng bước.

@@ -465,3 +465,4 @@ html[data-font="serif"] body { font-family: 'Noto Serif', 'Times New Roman', ser
 .hover\:bg-blue-100:hover { background-color: #dbeafe; }
 .bg-teal-700 { background-color: #0f766e; }
 .hover\:bg-teal-800:hover { background-color: #115e59; }
+.max-w-\[235px\] { max-width: min(235px, 100%); }
