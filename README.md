@@ -1,4 +1,4 @@
-# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.34.7
+# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.34.9
 
 Ứng dụng web tiến bộ (PWA) chấm phiếu trả lời trắc nghiệm **thuần JavaScript + HTML5 Canvas 2D**, hoạt động **100% ngoại tuyến** trên điện thoại và máy tính, không cần máy chủ, dữ liệu lưu riêng tư ngay trên thiết bị.
 
@@ -65,12 +65,13 @@ Bấm **Tải mẫu Excel (.xlsx)**, **Tải mẫu Word (.docx)** hoặc **Mẫu
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_30_1.ps1"
 ```
-3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.34.7` mới nhất (dữ liệu đã chấm không bị mất).
+3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.34.9` mới nhất (dữ liệu đã chấm không bị mất).
 
 ---
 
 ## Lịch sử phiên bản gần đây
 
+- **v2.34.9:** Chống báo nhầm tô đúp Phần III khi có bóng (`minFillRatio: 0.14`); bỏ cảnh báo cột trống ở cuối SBD/Mã đề (chỉ cảnh báo cột trống kẹp giữa hai cột đã tô); chuẩn hóa thứ tự đọc điểm (`SBD` → `câu sai` → `điểm từng phần` → `tổng điểm`); quét camera tự bật flash chụp lại 1 lần khi phát hiện ô tô đúp/mờ hoặc lỗi SBD/Mã đề rồi giữ bản ít lỗi hơn và trả flash về trạng thái cũ.
 - **v2.34.7:** Cập nhật khung điểm trên phiếu trả bài xuất PDF/ZIP: thêm dòng đầu `Môn <môn> • <tên kỳ thi>`, bỏ chữ *Ngoài danh sách lớp / Chưa khớp tên* (chỉ hiện `Lớp ...` hoặc ẩn nếu không có lớp), tăng chiều cao khung 4 dòng và tự co chữ dài để không đè ô Tổng điểm.
 - **v2.34.6:** Tự tắt đèn flash khi đủ sáng (chỉ áp dụng khi flash do app tự bật: sau mỗi 15 giây lúc không có phiếu trong khung sẽ tắt thử 800ms, đo sáng 3 lần, trung bình >= 90 giữ tắt, dưới 90 bật lại ngay, không tự chụp và không hiện thông báo trong lúc tắt thử).
 - **v2.34.5:** Khi bật *Âm báo & Đọc điểm* (không bật đọc câu sai), đọc điểm từng phần trước rồi mới đọc SBD và tổng điểm; chống nhận nhầm SBD/Mã đề khi bị bóng đổ (so độ tối theo nền giấy quanh từng ô `paperGray` và yêu cầu `fillRatio >= 0.14`, giữ nguyên cách chấm Phần I–III).

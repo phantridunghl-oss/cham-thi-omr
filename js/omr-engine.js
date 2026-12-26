@@ -1100,26 +1100,34 @@ export function classifyBubbleGroup(groupBubbles, options = {}) {
 export function readDigitsSection(bubbles, colsCount) {
   const digits = [];
   const warnings = [];
+  const colStatuses = [];
   const byCol = new Map();
   for (const b of bubbles) {
     if (!byCol.has(b.subItem)) byCol.set(b.subItem, []);
     byCol.get(b.subItem).push(b);
   }
-  let seenMarked = false;
+  let firstFilled = -1;
+  let lastFilled = -1;
   for (let c = 0; c < colsCount; c++) {
     const cls = classifyBubbleGroup(byCol.get(c) || [], { useLocalPaperGray: true, minFillRatio: 0.14 });
+    colStatuses.push(cls.status);
     if (cls.status === 'marked') {
-      seenMarked = true;
+      if (firstFilled === -1) firstFilled = c;
+      lastFilled = c;
       digits.push(cls.selected.value);
     } else if (cls.status === 'double') {
-      seenMarked = true;
+      if (firstFilled === -1) firstFilled = c;
+      lastFilled = c;
       digits.push('?');
-      warnings.push(`Cột ${c + 1} bị tô đúp`);
     } else {
       digits.push('');
-      if (seenMarked) {
-        warnings.push(`Cột ${c + 1} bị bỏ trống`);
-      }
+    }
+  }
+  for (let c = 0; c < colsCount; c++) {
+    if (colStatuses[c] === 'double') {
+      warnings.push(`Cột ${c + 1} bị tô đúp`);
+    } else if (colStatuses[c] === 'blank' && firstFilled !== -1 && c > firstFilled && c < lastFilled) {
+      warnings.push(`Cột ${c + 1} bị bỏ trống`);
     }
   }
   return { value: digits.join(''), warnings };
@@ -1240,7 +1248,7 @@ function readBubblesFromWarpedCanvas(warpedCanvas, template, calibrationOverride
     const colVals = [];
     let hasDouble = false;
     for (let c = 0; c < colsPerP3; c++) {
-      const cls = classifyBubbleGroup(colMap.get(c) || []);
+      const cls = classifyBubbleGroup(colMap.get(c) || [], { minFillRatio: 0.14 });
       if (cls.status === 'marked') {
         colVals.push(cls.selected.value);
       } else if (cls.status === 'double') {

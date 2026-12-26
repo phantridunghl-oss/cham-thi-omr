@@ -75,8 +75,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, exportAnswerKeyTemplateTxt, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportRosterTemplateTxt, exportScoresXlsx, exportStatsXlsx, exportScoresTxt } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.34.7';
-export const APP_VERSION_LABEL = 'v2.34.7';
+export const APP_VERSION = 'v2.34.9';
+export const APP_VERSION_LABEL = 'v2.34.9';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -976,12 +976,22 @@ function sayVietnamese(items) {
   speakWithSystemTTS(queue, { voice: profile.voice, pitch: profile.pitch, rate, seq });
 }
 
+function sbdSentence(record) {
+  const cleanSbd = String(record?.sbd || '').replace(/\s+/g, '');
+  if (!cleanSbd || cleanSbd === '---') return null;
+  return { text: `Số báo danh ${cleanSbd.split('').join(' ')}.`, pauseAfter: 650 };
+}
+
 function readWrongAnswers(record) {
   if (record.status === 'MISSING_EXAM_CODE') return sayVietnamese([{ text: 'Chưa có mã đề, không đọc được câu sai.', pauseAfter: 0 }]);
   const withKey = document.getElementById('toggle-read-key')?.checked;
-  const items = wrongAnswerSentences(record, withKey);
-  if (items.length) {
-    items[items.length - 1] = { ...items[items.length - 1], pauseAfter: Math.max(700, items[items.length - 1].pauseAfter || 0) };
+  const items = [];
+  const sbdItem = sbdSentence(record);
+  if (sbdItem) items.push(sbdItem);
+  const wrongItems = wrongAnswerSentences(record, withKey);
+  if (wrongItems.length) {
+    wrongItems[wrongItems.length - 1] = { ...wrongItems[wrongItems.length - 1], pauseAfter: Math.max(700, wrongItems[wrongItems.length - 1].pauseAfter || 0) };
+    items.push(...wrongItems);
   }
   const partScores = sectionScoreSentences(record);
   if (partScores.length) {
@@ -1026,8 +1036,8 @@ function speakScoreVietnamese(record) {
     if (items.length) sayVietnamese(items);
     return;
   }
-  const scoreStr = formatScoreSpeech(record.totalScore);
-  const who = record.sbd ? `Số báo danh ${record.sbd.split('').join(' ')}, ` : '';
+  const sbdItem = sbdSentence(record);
+  if (sbdItem) items.push(sbdItem);
   if (readWrong) {
     const wrongItems = wrongAnswerSentences(record, document.getElementById('toggle-read-key')?.checked);
     if (wrongItems.length) {
@@ -1035,22 +1045,15 @@ function speakScoreVietnamese(record) {
         ...wrongItems[wrongItems.length - 1],
         pauseAfter: Math.max(700, wrongItems[wrongItems.length - 1].pauseAfter || 0)
       };
+      items.push(...wrongItems);
     }
-    items.push(...wrongItems);
-    const partScores = sectionScoreSentences(record);
-    if (partScores.length) {
-      partScores[partScores.length - 1] = { ...partScores[partScores.length - 1], pauseAfter: 700 };
-      items.push(...partScores);
-    }
-    items.push({ text: `${who}tổng điểm, ${scoreStr} điểm.`, pauseAfter: 0 });
-  } else if (voiceEnabled) {
-    const partScores = sectionScoreSentences(record);
-    if (partScores.length) {
-      partScores[partScores.length - 1] = { ...partScores[partScores.length - 1], pauseAfter: 700 };
-      items.push(...partScores);
-    }
-    items.push({ text: `${who}tổng điểm, ${scoreStr} điểm.`, pauseAfter: 0 });
   }
+  const partScores = sectionScoreSentences(record);
+  if (partScores.length) {
+    partScores[partScores.length - 1] = { ...partScores[partScores.length - 1], pauseAfter: 700 };
+    items.push(...partScores);
+  }
+  items.push({ text: `Tổng điểm, ${formatScoreSpeech(record.totalScore)} điểm.`, pauseAfter: 0 });
   if (items.length) sayVietnamese(items);
 }
 
@@ -2080,6 +2083,9 @@ function recomputeRecord(exam, record) {
   if (record.betterTemplateId && record.betterTemplateId !== exam.templateId) {
     smartWarnings.push(`Có thể chọn nhầm mẫu phiếu: bài này khớp "${getTemplate(record.betterTemplateId).shortName}" hơn. Đổi mẫu ở mục Kỳ thi rồi chấm lại.`);
   }
+  if (record.flashMismatch) {
+    smartWarnings.push('Ảnh chụp thường và ảnh chụp có flash cho đáp án khác nhau — hãy kiểm tra lại các ô tô trên phiếu.');
+  }
 
   // Cảnh báo đã được xác nhận thì ẩn; cảnh báo mới phát sinh sau đó vẫn hiện
   const open = smartWarnings.filter((w) => !record.confirmedWarnings?.includes(w));
@@ -2320,12 +2326,12 @@ function bindManualCropCanvasEvents() {
   canvas.addEventListener('pointercancel', endDrag);
 }
 
-async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', speakResult = false, promptManualOnMiss = false) {
+async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', speakResult = false, promptManualOnMiss = false, options = {}) {
   const exam = getActiveExam();
   if (!exam) return null;
   await ensureOpenCVLoaded();
   const tpl = getTemplate(exam.templateId);
-  const omr = await processSheetImage(sourceEl, tpl);
+  const omr = options?.precomputedOmr || await processSheetImage(sourceEl, tpl);
 
   // Camera: thiếu 4 góc thì không lưu, tránh ghi điểm sai vào bảng
   if (omr.perspectiveFallback && !(sourceEl instanceof HTMLImageElement)) {
@@ -2366,7 +2372,8 @@ async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', spea
     doubleBubbleIds: omr.doubleBubbleIds || [],
     questionStatuses: omr.questionStatuses,
     issues: omr.issues || [],
-    betterTemplateId: omr.betterTemplateId || null
+    betterTemplateId: omr.betterTemplateId || null,
+    ...(options?.flashMismatch ? { flashMismatch: true } : {})
   };
 
   exam.results = exam.results || [];
@@ -2766,14 +2773,96 @@ function runCameraDetectionLoop(ts = 0) {
   cameraLoopRaf = requestAnimationFrame(runCameraDetectionLoop);
 }
 
+function countOmrIssues(omr, exam) {
+  if (!omr) return 999;
+  const fixedCode = getGradingCode(exam);
+  const doubleCount =
+    Object.keys(omr.doubleFlags?.part1 || {}).length +
+    Object.keys(omr.doubleFlags?.part2 || {}).length +
+    Object.keys(omr.doubleFlags?.part3 || {}).length;
+  const sbdBad = !String(omr.sbd || '').trim() || (omr.issues || []).some((m) => m.startsWith('SBD '));
+  const codeBad = !fixedCode && (!String(omr.examCode || '').trim() || (omr.issues || []).some((m) => m.startsWith('Mã đề ')));
+  const extraIssues = (omr.issues || []).filter((m) => !(fixedCode && m.startsWith('Mã đề '))).length;
+  return doubleCount + (sbdBad ? 1 : 0) + (codeBad ? 1 : 0) + extraIssues;
+}
+
+function needsFlashRetry(omr, exam) {
+  if (!omr || omr.perspectiveFallback) return false;
+  const fixedCode = getGradingCode(exam);
+  const hasDouble =
+    (omr.doubleBubbleIds?.length || 0) > 0 ||
+    Object.keys(omr.doubleFlags?.part1 || {}).length > 0 ||
+    Object.keys(omr.doubleFlags?.part2 || {}).length > 0 ||
+    Object.keys(omr.doubleFlags?.part3 || {}).length > 0;
+  const sbdBad = !String(omr.sbd || '').trim() || (omr.issues || []).some((m) => m.startsWith('SBD '));
+  const codeBad = !fixedCode && (!String(omr.examCode || '').trim() || (omr.issues || []).some((m) => m.startsWith('Mã đề ')));
+  return hasDouble || sbdBad || codeBad;
+}
+
 async function snapAndGradeFromCamera() {
   if (isCapturingNow || dupPending || !cameraStream) return;
   resetCameraIdleTimer();
   isCapturingNow = true;
   try {
     const video = document.getElementById('camera-video');
+    const exam = getActiveExam();
+    if (!exam) return;
+    await ensureOpenCVLoaded();
+    const tpl = getTemplate(exam.templateId);
     capturedFrame = frameThumb(video);
-    const record = await gradeSourceElement(video, `Camera ${new Date().toLocaleTimeString('vi-VN')}`, true);
+
+    let chosenOmr = await processSheetImage(video, tpl);
+    if (chosenOmr.perspectiveFallback) {
+      showToast('Chưa nhận diện đủ 4 góc định vị. Hãy đưa phiếu trả lời vào gọn trong khung hình rồi chụp lại.');
+      return;
+    }
+
+    let flashMismatch = false;
+    const autoTorchEnabled = document.getElementById('toggle-auto-torch')?.checked;
+    if (
+      autoTorchEnabled &&
+      torchSupported &&
+      !torchIsOn &&
+      !userManuallyToggledTorch &&
+      cameraStream &&
+      needsFlashRetry(chosenOmr, exam)
+    ) {
+      const prevTorchOn = torchIsOn;
+      const prevAutoTurnedOn = torchAutoTurnedOn;
+      let turnedOnForRetry = false;
+      try {
+        turnedOnForRetry = await setCameraTorch(true, { isAuto: true });
+        if (turnedOnForRetry && cameraStream && !userManuallyToggledTorch) {
+          const pill = document.getElementById('camera-status-pill');
+          if (pill) pill.textContent = 'Đang bật flash chụp lại để đọc rõ hơn...';
+          await new Promise((r) => setTimeout(r, 800));
+          if (cameraStream && !userManuallyToggledTorch) {
+            const flashOmr = await processSheetImage(video, tpl);
+            if (flashOmr && !flashOmr.perspectiveFallback) {
+              if (JSON.stringify(chosenOmr.answers) !== JSON.stringify(flashOmr.answers)) {
+                flashMismatch = true;
+              }
+              if (countOmrIssues(flashOmr, exam) < countOmrIssues(chosenOmr, exam)) {
+                chosenOmr = flashOmr;
+              }
+            }
+          }
+        }
+      } finally {
+        if (turnedOnForRetry && cameraStream && !userManuallyToggledTorch) {
+          await setCameraTorch(prevTorchOn, { isAuto: true });
+          torchAutoTurnedOn = prevAutoTurnedOn;
+        }
+      }
+    }
+
+    const record = await gradeSourceElement(
+      video,
+      `Camera ${new Date().toLocaleTimeString('vi-VN')}`,
+      true,
+      false,
+      { precomputedOmr: chosenOmr, flashMismatch }
+    );
     if (record) handleAfterCameraGrade(record);
   } catch (err) {
     console.error(err);
