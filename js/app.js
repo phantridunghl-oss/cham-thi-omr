@@ -75,8 +75,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, exportAnswerKeyTemplateTxt, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportRosterTemplateTxt, exportScoresXlsx, exportStatsXlsx, exportScoresTxt } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.34.2';
-export const APP_VERSION_LABEL = 'v2.34.2';
+export const APP_VERSION = 'v2.34.3';
+export const APP_VERSION_LABEL = 'v2.34.3';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -2428,7 +2428,7 @@ async function startCamera(overrideDeviceId = null) {
   const targetDeviceId = overrideDeviceId !== null ? overrideDeviceId : getSavedCameraLensId();
   const baseVideo = wideMode
     ? { width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { ideal: 4 / 3 } }
-    : { width: { ideal: 1920 }, height: { ideal: 1080 } };
+    : { width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 } };
   const videoConstraints = targetDeviceId
     ? { ...baseVideo, deviceId: { exact: targetDeviceId } }
     : { ...baseVideo, facingMode: { ideal: 'environment' } };
@@ -2464,7 +2464,7 @@ async function startCamera(overrideDeviceId = null) {
     const caps = track.getCapabilities?.();
     if (wideMode && caps?.zoom && typeof caps.zoom.min === 'number' && caps.zoom.min < 1) {
       track.applyConstraints({ advanced: [{ zoom: caps.zoom.min }] }).catch(() => {});
-    } else if (!wideMode && caps?.zoom && typeof caps.zoom.min === 'number' && caps.zoom.min < 1 && caps.zoom.max >= 1) {
+    } else if (!wideMode && caps?.zoom && typeof caps.zoom.min === 'number' && caps.zoom.min <= 1 && caps.zoom.max >= 1) {
       track.applyConstraints({ advanced: [{ zoom: 1 }] }).catch(() => {});
     }
     refreshRearCameraDevices(track);

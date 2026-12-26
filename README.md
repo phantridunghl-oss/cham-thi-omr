@@ -1,4 +1,4 @@
-# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.34.2
+# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.34.3
 
 Ứng dụng web tiến bộ (PWA) chấm phiếu trả lời trắc nghiệm **thuần JavaScript + HTML5 Canvas 2D**, hoạt động **100% ngoại tuyến** trên điện thoại và máy tính, không cần máy chủ, dữ liệu lưu riêng tư ngay trên thiết bị.
 
@@ -65,12 +65,13 @@ Bấm **Tải mẫu Excel (.xlsx)**, **Tải mẫu Word (.docx)** hoặc **Mẫu
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_30_1.ps1"
 ```
-3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.34.2` mới nhất (dữ liệu đã chấm không bị mất).
+3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.34.3` mới nhất (dữ liệu đã chấm không bị mất).
 
 ---
 
 ## Lịch sử phiên bản gần đây
 
+- **v2.34.3:** Đổi chế độ camera thường sang tỷ lệ `4:3` (`1920x1440`, giữ zoom `1x`) để không bị phóng to cắt khung; đổi nhãn tùy chọn thành **Cam góc rộng (0.5x)**.
 - **v2.34.2:** Sửa ô chọn giọng đọc (`#select-read-voice`) bị tràn khung trên màn hình rộng 360px (thêm `min-w-0`, `flex-wrap` cho hàng chứa và bổ sung quy tắc `max-w-[235px]` trong `css/style.css`).
 - **v2.34.1:** Sửa lỗi thiếu import `detectFiducialCornersPartial` trong `js/app.js` khi tải ảnh/PDF ở mục Tạo mẫu phiếu; giới hạn `sw.js` chỉ xóa cache có tiền tố `omr-pure-` khi kích hoạt bản mới và đồng bộ nhãn phiên bản `v2.34.1`.
 - **v2.33.2:** Thêm sẵn 5 kiểu giọng đọc tiếng Việt trong mục Chọn giọng đọc (Nữ chuẩn, Nữ cao nhẹ, Nam trầm ấm, Nam rõ dứt khoát, Đọc chậm rõ từng câu) kèm phát nghe thử ngay khi chọn.
