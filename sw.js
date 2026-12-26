@@ -1,5 +1,5 @@
-const APP_VERSION = 'v2.30.1';
-const CACHE_NAME = 'omr-pure-v2.30.1';
+const APP_VERSION = 'v2.33.0';
+const CACHE_NAME = 'omr-pure-v2.33.0';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -39,7 +39,7 @@ const APP_SHELL_ASSETS = [
 
 // Thư viện CDN cần cho giao diện và xuất ZIP: phải tải sẵn để chạy được khi mất mạng
 const CDN_ASSETS = [
-  'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'
+  './vendor/jszip.min.js'
 ];
 
 self.addEventListener('install', (event) => {

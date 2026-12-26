@@ -453,3 +453,15 @@ html[data-font="serif"] body { font-family: 'Noto Serif', 'Times New Roman', ser
 #grade-class-select { max-width: 100%; }
 @media (max-width: 420px) { header img, header .app-logo { display: none; } }
 #subtab-config .basis-56 { flex-basis: 14rem; }
+
+/* Bổ sung các lớp màu Tailwind dùng cho nút mẫu Excel/Word và xuất điểm */
+.bg-emerald-700 { background-color: #047857; }
+.hover\:bg-emerald-800:hover { background-color: #065f46; }
+.hover\:bg-emerald-100:hover { background-color: #d1fae5; }
+.text-emerald-800 { color: #065f46; }
+.bg-blue-50 { background-color: #eff6ff; }
+.border-blue-200 { border-color: #bfdbfe; }
+.text-blue-800 { color: #1e40af; }
+.hover\:bg-blue-100:hover { background-color: #dbeafe; }
+.bg-teal-700 { background-color: #0f766e; }
+.hover\:bg-teal-800:hover { background-color: #115e59; }

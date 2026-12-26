@@ -61,11 +61,11 @@ import {
   exportStampedFiducialPNG,
   loadPdfForTemplateImport
 } from './template-io.js';
-import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportScoresXlsx } from './excel-key.js';
+import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, exportAnswerKeyTemplateTxt, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportRosterTemplateTxt, exportScoresXlsx, exportStatsXlsx, exportScoresTxt } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.30.1';
-export const APP_VERSION_LABEL = 'v2.30.1';
+export const APP_VERSION = 'v2.33.0';
+export const APP_VERSION_LABEL = 'v2.33.0';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -3630,6 +3630,18 @@ async function exportScoresToExcelXlsx() {
   }
 }
 
+async function exportStatsToExcelXlsx() {
+  const exam = getActiveExam();
+  const exportRows = getClassFilteredResults(exam);
+  if (!exam || !exportRows.length) return showToast('Chưa có bài chấm nào trong lớp đang chọn để xuất thống kê Excel (.xlsx).');
+  try {
+    const fileName = await exportStatsXlsx(exam, exportRows, getActiveScoreClassLabel() || '');
+    showToast(`Đã xuất file thống kê Excel (4 trang): ${fileName}`);
+  } catch (err) {
+    showToast(err.message || 'Không thể xuất file thống kê Excel (.xlsx).');
+  }
+}
+
 /**
  * Cải tiến 6: Xuất gói ảnh phiếu trả bài cá nhân (.zip)
  * Tên file: [SBD]_[HoTen]_[Diem]d.jpg + khung tổng kết điểm ở góc trên cùng
@@ -3678,6 +3690,108 @@ async function exportGradedImagesZip() {
   showToast(`Đã tải xuống ${count} ảnh phiếu trả bài cá nhân (.zip).`);
 }
 
+function exportScoresToTxt() {
+  const exam = getActiveExam();
+  const exportRows = getClassFilteredResults(exam);
+  if (!exam || !exportRows.length) return showToast('Chưa có bài chấm nào trong lớp đang chọn để xuất TXT.');
+  try {
+    const fileName = exportScoresTxt(exam, exportRows, getActiveScoreClassLabel() || '');
+    showToast(`Đã xuất bảng điểm văn bản: ${fileName}`);
+  } catch (err) {
+    showToast(err.message || 'Không thể xuất file TXT.');
+  }
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Không đọc được dữ liệu ảnh phiếu.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function loadImageDimensions(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve({ w: img.naturalWidth || img.width || 1200, h: img.naturalHeight || img.height || 1700 });
+    img.onerror = () => reject(new Error('Không đọc được kích thước ảnh.'));
+    img.src = dataUrl;
+  });
+}
+
+async function exportGradedSheetsPdf() {
+  const exam = getActiveExam();
+  const pdfResults = getClassFilteredResults(exam);
+  if (!exam || !pdfResults.length) return showToast('Chưa có bài chấm nào trong lớp đang chọn để xuất PDF.');
+  const jsPDFCtor = window.jspdf?.jsPDF;
+  if (!jsPDFCtor) return showToast('Thư viện xuất PDF chưa sẵn sàng. Vui lòng tải lại trang.');
+
+  const btn = document.getElementById('btn-export-pdf');
+  const origLabel = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = `Đang tạo PDF (0/${pdfResults.length})...`;
+  }
+
+  try {
+    const doc = new jsPDFCtor({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+    const pageW = 210;
+    const pageH = 297;
+    const margin = 6;
+    const maxW = pageW - margin * 2;
+    const maxH = pageH - margin * 2;
+    const tpl = getTemplate(exam.templateId);
+    let count = 0;
+
+    showToast(`Đang ghép ${pdfResults.length} phiếu trả bài vào file PDF A4...`);
+    for (let i = 0; i < pdfResults.length; i++) {
+      const r = pdfResults[i];
+      if (btn) btn.textContent = `Đang tạo PDF (${i + 1}/${pdfResults.length})...`;
+      const rawDataUrl = await getSheetImage(r.id);
+      if (!rawDataUrl) continue;
+      const blob = await renderGradedSheetToBlob(
+        rawDataUrl,
+        tpl,
+        r,
+        r,
+        { name: r.studentName, className: r.className, sbd: r.sbd }
+      );
+      if (!blob) continue;
+
+      const jpegUrl = await blobToDataUrl(blob);
+      const { w, h } = await loadImageDimensions(jpegUrl);
+      const scale = Math.min(maxW / w, maxH / h);
+      const drawW = w * scale;
+      const drawH = h * scale;
+      const x = (pageW - drawW) / 2;
+      const y = (pageH - drawH) / 2;
+
+      if (count > 0) doc.addPage('a4', 'portrait');
+      doc.addImage(jpegUrl, 'JPEG', x, y, drawW, drawH, undefined, 'MEDIUM');
+      count++;
+    }
+
+    if (count === 0) {
+      showToast('Chưa có ảnh phiếu trả lời nào được lưu trên thiết bị để xuất PDF.');
+      return;
+    }
+
+    const clsSuffix = getActiveScoreClassLabel() ? `-${sanitizeFileSegment(getActiveScoreClassLabel(), 'lop')}` : '';
+    const fileName = `phieu-tra-bai-${sanitizeFileSegment(exam.name, 'ky-thi')}${clsSuffix}.pdf`;
+    doc.save(fileName);
+    showToast(`Đã xuất ${count} phiếu trả bài vào file PDF A4: ${fileName}`);
+  } catch (err) {
+    showToast(`Không thể xuất file PDF: ${err.message || err}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origLabel || 'Xuất phiếu trả bài (.pdf)';
+    }
+  }
+}
+
+
 // ============================================================================
 // 8. CẢI TIẾN 3: MODAL SAO LƯU & KHÔI PHỤC 100% DỮ LIỆU LOCALSTORAGE (.JSON)
 // ============================================================================
@@ -3705,6 +3819,20 @@ function exportFullBackupJSON() {
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   downloadBlob(blob, `omr-full-backup-${new Date().toISOString().slice(0, 10)}.json`);
   showToast('Đã xuất tệp sao lưu toàn bộ dữ liệu (.json).');
+}
+
+function exportFullBackupTXT() {
+  const payload = {
+    schema: 'omr_grader_pwa_backup',
+    version: 4,
+    exportedAt: new Date().toISOString(),
+    appState: state,
+    customTemplates: getCustomTemplates(),
+    calibrations: getAllCalibrations()
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'text/plain;charset=utf-8' });
+  downloadBlob(blob, `omr-full-backup-${new Date().toISOString().slice(0, 10)}.txt`);
+  showToast('Đã xuất tệp sao lưu toàn bộ dữ liệu (.txt) — dễ gửi qua Zalo / điện thoại.');
 }
 
 function handleBackupFileSelected(file) {
@@ -3862,6 +3990,7 @@ function bindEvents() {
     if (e.target.id === 'backup-modal') closeBackupModal();
   });
   document.getElementById('btn-modal-export-json')?.addEventListener('click', exportFullBackupJSON);
+  document.getElementById('btn-modal-export-txt')?.addEventListener('click', exportFullBackupTXT);
   document.getElementById('input-modal-import-json')?.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     if (file) handleBackupFileSelected(file);
@@ -4115,6 +4244,12 @@ function bindEvents() {
     if (!exam) return;
     const name = exportRosterTemplateCsv(exam);
     showToast(`Đã tải file mẫu CSV danh sách: ${name}`);
+  });
+  document.getElementById('btn-export-roster-template-txt')?.addEventListener('click', () => {
+    const exam = getActiveExam();
+    if (!exam) return;
+    const name = exportRosterTemplateTxt(exam);
+    showToast(`Đã tải file mẫu TXT danh sách: ${name}`);
   });
   document.getElementById('roster-search')?.addEventListener('input', () => renderRosterTable(getActiveExam()));
   document.getElementById('btn-clear-roster')?.addEventListener('click', () => {
@@ -4929,6 +5064,12 @@ function bindEvents() {
     const name = exportAnswerKeyTemplateCsv(exam);
     showToast(`Đã tải file mẫu CSV: ${name}`);
   });
+  document.getElementById('btn-export-key-template-txt')?.addEventListener('click', () => {
+    const exam = getActiveExam();
+    if (!exam) return;
+    const name = exportAnswerKeyTemplateTxt(exam);
+    showToast(`Đã tải file mẫu TXT: ${name}`);
+  });
   document.getElementById('input-import-practice-key')?.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     if (file) handleImportPracticeKeyFile(file);
@@ -4942,7 +5083,10 @@ function bindEvents() {
     });
   });
   document.getElementById('btn-export-xlsx')?.addEventListener('click', exportScoresToExcelXlsx);
+  document.getElementById('btn-export-stats-xlsx')?.addEventListener('click', exportStatsToExcelXlsx);
   document.getElementById('btn-export-csv')?.addEventListener('click', exportScoresToCSV);
+  document.getElementById('btn-export-txt')?.addEventListener('click', exportScoresToTxt);
+  document.getElementById('btn-export-pdf')?.addEventListener('click', exportGradedSheetsPdf);
   document.getElementById('btn-export-zip')?.addEventListener('click', exportGradedImagesZip);
 
   window.addEventListener('online', updateNetworkBadge);
