@@ -394,8 +394,13 @@
             </div>
             <div class="inline-flex items-center gap-1.5 min-w-0">
               <label for="select-read-voice" class="whitespace-nowrap">Giọng đọc:</label>
-              <select id="select-read-voice" aria-label="Chọn giọng đọc" class="min-h-[2.25rem] max-w-[220px] px-2.5 py-1.5 rounded-xl border border-brand-300 bg-white text-xs font-bold text-slate-800">
-                <option value="">Mặc định (Tiếng Việt)</option>
+              <select id="select-read-voice" aria-label="Chọn giọng đọc" class="min-h-[2.25rem] max-w-[235px] px-2.5 py-1.5 rounded-xl border border-brand-300 bg-white text-xs font-bold text-slate-800">
+                <option value="">Mặc định (Tiếng Việt chuẩn)</option>
+                <option value="preset:nu_chuan">Giọng Nữ chuẩn (rõ ràng)</option>
+                <option value="preset:nu_nhe">Giọng Nữ cao, nhẹ nhàng</option>
+                <option value="preset:nam_tram">Giọng Nam trầm, ấm</option>
+                <option value="preset:nam_ro">Giọng Nam rõ, dứt khoát</option>
+                <option value="preset:cham_ro">Giọng Đọc chậm, rõ từng câu</option>
               </select>
             </div>
             <button id="btn-read-wrong" type="button" class="min-h-[2.25rem] px-3 py-1.5 rounded-xl border border-brand-300 bg-white hover:bg-brand-50 text-brand-800 text-xs font-bold">🔊 Đọc câu sai bài đang mở</button>
@@ -1198,180 +1203,213 @@
             <div class="guide-accordion-body space-y-3">
               <p class="text-[11px] text-slate-600">Các mũi tên đỏ có đánh số <strong class="text-rose-700">① → ④</strong> chỉ thẳng vào từng vị trí cần chạm ngay trên màn hình điện thoại:</p>
 
-              <!-- Hình ĐT 1 -->
+              <!-- Hình ĐT 1 (Khung điện thoại tỉ lệ 16:9: 144x256) -->
               <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
                 <div class="text-[11px] font-bold text-slate-700 mb-1.5">Bước 1 trên Điện thoại — Tạo kỳ thi, nạp đáp án &amp; danh sách lớp</div>
-                <svg viewBox="0 0 460 235" class="w-full h-auto block" role="img" aria-label="Minh họa thao tác Bước 1 trên điện thoại có mũi tên chỉ từng bước">
+                <svg viewBox="0 0 460 272" class="w-full h-auto block" role="img" aria-label="Minh họa thao tác Bước 1 trên điện thoại tỉ lệ 16:9 có mũi tên chỉ từng bước">
                   <defs>
                     <marker id="arr-red-1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                       <path d="M 0 1 L 10 5 L 0 9 z" fill="#e11d48"/>
                     </marker>
                   </defs>
-                  <rect x="14" y="8" width="166" height="220" rx="18" fill="#0f172a"/>
-                  <rect x="21" y="18" width="152" height="200" rx="11" fill="#f8fafc"/>
-                  <rect x="76" y="12" width="42" height="4" rx="2" fill="#334155"/>
-                  <rect x="21" y="18" width="152" height="26" rx="10" fill="#ffffff"/>
-                  <text x="29" y="34" font-size="9.5" font-weight="700" fill="#0f172a">Kỳ thi &amp; Đáp án</text>
-                  <rect x="132" y="23" width="35" height="15" rx="5" fill="#f0fdfa" stroke="#99f6e4"/>
-                  <text x="149.5" y="33" text-anchor="middle" font-size="7.5" font-weight="700" fill="#0f766e">Sao lưu</text>
-                  <rect x="28" y="50" width="90" height="19" rx="5" fill="#ffffff" stroke="#cbd5e1"/>
-                  <text x="35" y="62" font-size="8" fill="#334155">CK1 Lịch sử 10 ▾</text>
-                  <rect x="122" y="50" width="45" height="19" rx="5" fill="#0f766e"/>
-                  <text x="144.5" y="62" text-anchor="middle" font-size="8" font-weight="700" fill="#ffffff">+ Tạo mới</text>
-                  <rect x="28" y="75" width="139" height="17" rx="5" fill="#e2e8f0"/>
-                  <rect x="74" y="77" width="46" height="13" rx="4" fill="#ffffff"/>
-                  <text x="51" y="86" text-anchor="middle" font-size="7.2" fill="#475569">Cấu hình</text>
-                  <text x="97" y="86" text-anchor="middle" font-size="7.2" font-weight="700" fill="#0f766e">Đáp án</text>
-                  <text x="144" y="86" text-anchor="middle" font-size="7.2" fill="#475569">Danh sách</text>
-                  <rect x="28" y="99" width="139" height="22" rx="6" fill="#059669"/>
-                  <text x="97.5" y="113" text-anchor="middle" font-size="8" font-weight="700" fill="#ffffff">Tải file đáp án (Excel, Word, TXT)</text>
-                  <rect x="28" y="127" width="139" height="52" rx="6" fill="#ffffff" stroke="#e2e8f0"/>
-                  <text x="35" y="140" font-size="7.5" font-weight="700" fill="#0f766e">Mã 101  |  Mã 102</text>
-                  <text x="35" y="154" font-size="7.2" fill="#475569">C.1: [A] [●B] [C] [D]</text>
-                  <text x="35" y="168" font-size="7.2" fill="#475569">C.2: [A] [B] [C] [●D]</text>
-                  <rect x="21" y="188" width="152" height="30" rx="8" fill="#ffffff" stroke="#e2e8f0"/>
-                  <rect x="25" y="191" width="35" height="24" rx="6" fill="#f0fdfa"/>
-                  <text x="42.5" y="206" text-anchor="middle" font-size="7.5" font-weight="700" fill="#0f766e">Kỳ thi</text>
-                  <text x="80" y="206" text-anchor="middle" font-size="7.5" fill="#64748b">Chấm</text>
-                  <text x="116" y="206" text-anchor="middle" font-size="7.5" fill="#64748b">Mẫu</text>
-                  <text x="152" y="206" text-anchor="middle" font-size="7.5" fill="#64748b">Điểm</text>
+                  <!-- Khung điện thoại 9:16 (144x256) -->
+                  <rect x="14" y="8" width="144" height="256" rx="18" fill="#0f172a"/>
+                  <rect x="20" y="18" width="132" height="236" rx="12" fill="#f8fafc"/>
+                  <rect x="67" y="12" width="38" height="3.5" rx="1.75" fill="#334155"/>
+                  <!-- Header ĐT -->
+                  <rect x="20" y="18" width="132" height="25" rx="10" fill="#ffffff"/>
+                  <text x="27" y="33.5" font-size="8.8" font-weight="700" fill="#0f172a">Kỳ thi &amp; Đáp án</text>
+                  <rect x="115" y="23" width="32" height="14" rx="4.5" fill="#f0fdfa" stroke="#99f6e4"/>
+                  <text x="131" y="32.5" text-anchor="middle" font-size="6.8" font-weight="700" fill="#0f766e">Sao lưu</text>
+                  <!-- Chọn kỳ thi + Tạo mới -->
+                  <rect x="26" y="50" width="76" height="20" rx="5" fill="#ffffff" stroke="#cbd5e1"/>
+                  <text x="31" y="63" font-size="7.2" fill="#334155">CK1 Lịch sử 10 ▾</text>
+                  <rect x="105" y="50" width="41" height="20" rx="5" fill="#0f766e"/>
+                  <text x="125.5" y="63" text-anchor="middle" font-size="7.2" font-weight="700" fill="#ffffff">+ Tạo mới</text>
+                  <!-- 3 Subtab -->
+                  <rect x="26" y="77" width="120" height="18" rx="5" fill="#e2e8f0"/>
+                  <rect x="66" y="79" width="40" height="14" rx="4" fill="#ffffff"/>
+                  <text x="46" y="88.5" text-anchor="middle" font-size="6.8" fill="#475569">Cấu hình</text>
+                  <text x="86" y="88.5" text-anchor="middle" font-size="6.8" font-weight="700" fill="#0f766e">Đáp án</text>
+                  <text x="126" y="88.5" text-anchor="middle" font-size="6.8" fill="#475569">Danh sách</text>
+                  <!-- Nút tải file đáp án -->
+                  <rect x="26" y="103" width="120" height="23" rx="6" fill="#059669"/>
+                  <text x="86" y="117.5" text-anchor="middle" font-size="7.2" font-weight="700" fill="#ffffff">Tải đáp án (Excel, Word, TXT)</text>
+                  <!-- Thẻ đáp án -->
+                  <rect x="26" y="133" width="120" height="82" rx="6" fill="#ffffff" stroke="#e2e8f0"/>
+                  <text x="33" y="147" font-size="7.5" font-weight="700" fill="#0f766e">Mã 101   |   Mã 102</text>
+                  <text x="33" y="163" font-size="7.2" fill="#475569">C.1: [A] [●B] [C] [D]</text>
+                  <text x="33" y="178" font-size="7.2" fill="#475569">C.2: [A] [B] [C] [●D]</text>
+                  <text x="33" y="193" font-size="7.2" fill="#475569">C.3: [A] [B] [●C] [D]</text>
+                  <text x="33" y="208" font-size="7.2" fill="#475569">C.4: [A] [B] [C] [●D]</text>
+                  <!-- Thanh điều hướng đáy ĐT -->
+                  <rect x="20" y="224" width="132" height="30" rx="8" fill="#ffffff" stroke="#e2e8f0"/>
+                  <rect x="23" y="227" width="31" height="24" rx="5.5" fill="#f0fdfa"/>
+                  <text x="38.5" y="242" text-anchor="middle" font-size="7" font-weight="700" fill="#0f766e">Kỳ thi</text>
+                  <text x="71" y="242" text-anchor="middle" font-size="7" fill="#64748b">Chấm</text>
+                  <text x="102" y="242" text-anchor="middle" font-size="7" fill="#64748b">Mẫu</text>
+                  <text x="134" y="242" text-anchor="middle" font-size="7" fill="#64748b">Điểm</text>
 
-                  <circle cx="212" cy="59" r="9" fill="#e11d48"/><text x="212" y="62.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">1</text>
-                  <line x1="201" y1="59" x2="171" y2="59" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-1)"/>
-                  <text x="227" y="57" font-size="9.5" font-weight="700" fill="#0f172a">Chạm "+ Tạo mới"</text>
-                  <text x="227" y="69" font-size="8.2" fill="#475569">Đặt tên kỳ thi &amp; chọn đúng mẫu phiếu</text>
+                  <!-- 4 mũi tên đỏ chỉ thẳng từng bước -->
+                  <circle cx="196" cy="60" r="9.5" fill="#e11d48"/><text x="196" y="63.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">1</text>
+                  <line x1="184" y1="60" x2="150" y2="60" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-1)"/>
+                  <text x="212" y="57" font-size="9.8" font-weight="700" fill="#0f172a">Chạm "+ Tạo mới"</text>
+                  <text x="212" y="70" font-size="8.4" fill="#475569">Đặt tên kỳ thi &amp; chọn đúng mẫu phiếu</text>
 
-                  <circle cx="212" cy="110" r="9" fill="#e11d48"/><text x="212" y="113.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">2</text>
-                  <line x1="201" y1="110" x2="171" y2="110" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-1)"/>
-                  <text x="227" y="108" font-size="9.5" font-weight="700" fill="#0f172a">Nạp đáp án nhanh</text>
-                  <text x="227" y="120" font-size="8.2" fill="#475569">Chọn file Excel, Word hoặc TXT (hoặc bấm tay)</text>
+                  <circle cx="196" cy="115" r="9.5" fill="#e11d48"/><text x="196" y="118.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">2</text>
+                  <line x1="184" y1="115" x2="150" y2="115" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-1)"/>
+                  <text x="212" y="112" font-size="9.8" font-weight="700" fill="#0f172a">Nạp đáp án nhanh</text>
+                  <text x="212" y="125" font-size="8.4" fill="#475569">Chọn file Excel, Word, TXT hoặc nhập tay</text>
 
-                  <circle cx="212" cy="154" r="9" fill="#e11d48"/><text x="212" y="157.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">3</text>
-                  <path d="M 202 150 Q 190 95 168 85" fill="none" stroke="#e11d48" stroke-width="1.6" stroke-dasharray="3 2" marker-end="url(#arr-red-1)"/>
-                  <text x="227" y="152" font-size="9.5" font-weight="700" fill="#0f172a">Chuyển mục "Danh sách"</text>
-                  <text x="227" y="164" font-size="8.2" fill="#475569">Tải danh sách lớp để tự ghép Họ tên theo SBD</text>
+                  <circle cx="196" cy="170" r="9.5" fill="#e11d48"/><text x="196" y="173.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">3</text>
+                  <path d="M 186 165 Q 172 100 148 87" fill="none" stroke="#e11d48" stroke-width="1.6" stroke-dasharray="3 2" marker-end="url(#arr-red-1)"/>
+                  <text x="212" y="167" font-size="9.8" font-weight="700" fill="#0f172a">Chuyển mục "Danh sách"</text>
+                  <text x="212" y="180" font-size="8.4" fill="#475569">Tải danh sách lớp để tự ghép Họ tên theo SBD</text>
 
-                  <circle cx="212" cy="203" r="9" fill="#e11d48"/><text x="212" y="206.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">4</text>
-                  <line x1="201" y1="203" x2="96" y2="203" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-1)"/>
-                  <text x="227" y="201" font-size="9.5" font-weight="700" fill="#0f172a">Chạm mục "Chấm" ở đáy màn hình</text>
-                  <text x="227" y="213" font-size="8.2" fill="#475569">Chuyển sang màn hình Camera để quét bài</text>
+                  <circle cx="196" cy="239" r="9.5" fill="#e11d48"/><text x="196" y="242.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">4</text>
+                  <line x1="184" y1="239" x2="86" y2="239" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-1)"/>
+                  <text x="212" y="236" font-size="9.8" font-weight="700" fill="#0f172a">Chạm mục "Chấm" ở đáy màn hình</text>
+                  <text x="212" y="249" font-size="8.4" fill="#475569">Chuyển sang Camera để bắt đầu quét bài</text>
                 </svg>
               </div>
 
-              <!-- Hình ĐT 2 -->
+              <!-- Hình ĐT 2 (Khung điện thoại tỉ lệ 16:9: 144x256) -->
               <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
                 <div class="text-[11px] font-bold text-slate-700 mb-1.5">Bước 2 trên Điện thoại — Chụp Camera, nghe đọc câu sai &amp; sửa tay</div>
-                <svg viewBox="0 0 460 250" class="w-full h-auto block" role="img" aria-label="Minh họa thao tác Camera trên điện thoại có mũi tên chỉ từng bước">
+                <svg viewBox="0 0 460 272" class="w-full h-auto block" role="img" aria-label="Minh họa thao tác Camera trên điện thoại tỉ lệ 16:9 có mũi tên chỉ từng bước">
                   <defs>
                     <marker id="arr-red-2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                       <path d="M 0 1 L 10 5 L 0 9 z" fill="#e11d48"/>
                     </marker>
                   </defs>
-                  <rect x="14" y="8" width="166" height="234" rx="18" fill="#0f172a"/>
-                  <rect x="21" y="18" width="152" height="214" rx="11" fill="#f8fafc"/>
-                  <rect x="76" y="12" width="42" height="4" rx="2" fill="#334155"/>
-                  <rect x="27" y="24" width="68" height="17" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-                  <text x="32" y="35" font-size="7.5" fill="#0f172a">Lớp: 10/6 ▾</text>
-                  <rect x="99" y="24" width="68" height="17" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-                  <text x="104" y="35" font-size="7.5" fill="#0f172a">Mã đề: 101 ▾</text>
-                  <rect x="27" y="45" width="140" height="18" rx="4" fill="#ecfdf5" stroke="#a7f3d0"/>
-                  <text x="33" y="57" font-size="7.2" font-weight="700" fill="#065f46">☑ Đọc câu sai  •  1.0x  •  Giọng</text>
-                  <rect x="27" y="67" width="140" height="106" rx="8" fill="#0f172a"/>
-                  <rect x="47" y="77" width="100" height="86" rx="3" fill="#ffffff"/>
-                  <rect x="51" y="81" width="7" height="7" fill="#0f172a" stroke="#10b981" stroke-width="1.5"/>
-                  <rect x="136" y="81" width="7" height="7" fill="#0f172a" stroke="#10b981" stroke-width="1.5"/>
-                  <rect x="51" y="152" width="7" height="7" fill="#0f172a" stroke="#10b981" stroke-width="1.5"/>
-                  <rect x="136" y="152" width="7" height="7" fill="#0f172a" stroke="#10b981" stroke-width="1.5"/>
-                  <rect x="46" y="76" width="102" height="88" rx="3" fill="none" stroke="#10b981" stroke-width="1.6" stroke-dasharray="4 3"/>
-                  <text x="97" y="122" text-anchor="middle" font-size="8" font-weight="700" fill="#059669">Đã khớp 4 góc!</text>
-                  <rect x="27" y="177" width="68" height="17" rx="5" fill="#ffffff" stroke="#cbd5e1"/>
-                  <text x="61" y="188" text-anchor="middle" font-size="7" font-weight="700" fill="#334155">⚡ Flash tự động</text>
-                  <rect x="99" y="177" width="68" height="17" rx="5" fill="#ffffff" stroke="#cbd5e1"/>
-                  <text x="133" y="188" text-anchor="middle" font-size="7" font-weight="700" fill="#334155">📐 Góc rộng</text>
-                  <rect x="27" y="199" width="140" height="24" rx="7" fill="#0f766e"/>
-                  <text x="97" y="214" text-anchor="middle" font-size="8.5" font-weight="700" fill="#ffffff">Chụp &amp; Chấm ngay</text>
+                  <!-- Khung điện thoại 9:16 (144x256) -->
+                  <rect x="14" y="8" width="144" height="256" rx="18" fill="#0f172a"/>
+                  <rect x="20" y="18" width="132" height="236" rx="12" fill="#f8fafc"/>
+                  <rect x="67" y="12" width="38" height="3.5" rx="1.75" fill="#334155"/>
+                  <!-- Chọn lớp & mã đề -->
+                  <rect x="26" y="25" width="58" height="18" rx="4.5" fill="#ffffff" stroke="#cbd5e1"/>
+                  <text x="31" y="37" font-size="7" fill="#0f172a">Lớp: 10/6 ▾</text>
+                  <rect x="88" y="25" width="58" height="18" rx="4.5" fill="#ffffff" stroke="#cbd5e1"/>
+                  <text x="93" y="37" font-size="7" fill="#0f172a">Mã đề: 101 ▾</text>
+                  <!-- Bật đọc câu sai & giọng -->
+                  <rect x="26" y="48" width="120" height="20" rx="4.5" fill="#ecfdf5" stroke="#a7f3d0"/>
+                  <text x="31" y="61" font-size="6.8" font-weight="700" fill="#065f46">☑ Đọc câu sai • 1.0x • Giọng</text>
+                  <!-- Khung Camera 9:16 dọc -->
+                  <rect x="26" y="73" width="120" height="122" rx="8" fill="#0f172a"/>
+                  <rect x="42" y="83" width="88" height="102" rx="3" fill="#ffffff"/>
+                  <rect x="46" y="87" width="7" height="7" fill="#0f172a" stroke="#10b981" stroke-width="1.5"/>
+                  <rect x="119" y="87" width="7" height="7" fill="#0f172a" stroke="#10b981" stroke-width="1.5"/>
+                  <rect x="46" y="174" width="7" height="7" fill="#0f172a" stroke="#10b981" stroke-width="1.5"/>
+                  <rect x="119" y="174" width="7" height="7" fill="#0f172a" stroke="#10b981" stroke-width="1.5"/>
+                  <rect x="41" y="82" width="90" height="104" rx="3" fill="none" stroke="#10b981" stroke-width="1.6" stroke-dasharray="4 3"/>
+                  <text x="86" y="137" text-anchor="middle" font-size="7.8" font-weight="700" fill="#059669">Đã khớp 4 góc!</text>
+                  <!-- Flash & Góc rộng -->
+                  <rect x="26" y="200" width="58" height="18" rx="5" fill="#ffffff" stroke="#cbd5e1"/>
+                  <text x="55" y="211.5" text-anchor="middle" font-size="6.6" font-weight="700" fill="#334155">⚡ Flash tự động</text>
+                  <rect x="88" y="200" width="58" height="18" rx="5" fill="#ffffff" stroke="#cbd5e1"/>
+                  <text x="117" y="211.5" text-anchor="middle" font-size="6.6" font-weight="700" fill="#334155">📐 Góc rộng</text>
+                  <!-- Nút Chụp & Chấm ngay -->
+                  <rect x="26" y="223" width="120" height="24" rx="7" fill="#0f766e"/>
+                  <text x="86" y="238" text-anchor="middle" font-size="8" font-weight="700" fill="#ffffff">Chụp &amp; Chấm ngay</text>
 
-                  <circle cx="212" cy="33" r="9" fill="#e11d48"/><text x="212" y="36.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">1</text>
-                  <line x1="201" y1="33" x2="171" y2="33" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-2)"/>
-                  <text x="227" y="31" font-size="9.5" font-weight="700" fill="#0f172a">Chọn Lớp &amp; Mã đề</text>
-                  <text x="227" y="43" font-size="8.2" fill="#475569">Phiếu 16 câu cần chọn sẵn mã đề trước khi quét</text>
+                  <!-- 4 mũi tên đỏ -->
+                  <circle cx="196" cy="34" r="9.5" fill="#e11d48"/><text x="196" y="37.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">1</text>
+                  <line x1="184" y1="34" x2="150" y2="34" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-2)"/>
+                  <text x="212" y="32" font-size="9.8" font-weight="700" fill="#0f172a">Chọn Lớp &amp; Mã đề</text>
+                  <text x="212" y="45" font-size="8.4" fill="#475569">Phiếu 16 câu cần chọn sẵn mã đề trước khi quét</text>
 
-                  <circle cx="212" cy="76" r="9" fill="#e11d48"/><text x="212" y="79.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">2</text>
-                  <line x1="201" y1="73" x2="171" y2="56" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-2)"/>
-                  <text x="227" y="74" font-size="9.5" font-weight="700" fill="#0f172a">Bật Đọc câu sai &amp; Chọn giọng</text>
-                  <text x="227" y="86" font-size="8.2" fill="#475569">Đọc câu sai → điểm từng phần → tổng điểm</text>
+                  <circle cx="196" cy="76" r="9.5" fill="#e11d48"/><text x="196" y="79.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">2</text>
+                  <line x1="184" y1="73" x2="150" y2="59" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-2)"/>
+                  <text x="212" y="74" font-size="9.8" font-weight="700" fill="#0f172a">Bật Đọc câu sai &amp; Chọn giọng</text>
+                  <text x="212" y="87" font-size="8.4" fill="#475569">Đọc câu sai → điểm từng phần → tổng điểm</text>
 
-                  <circle cx="212" cy="126" r="9" fill="#e11d48"/><text x="212" y="129.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">3</text>
-                  <line x1="201" y1="126" x2="152" y2="126" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-2)"/>
-                  <text x="227" y="124" font-size="9.5" font-weight="700" fill="#0f172a">Giữ máy song song khớp 4 góc</text>
-                  <text x="227" y="136" font-size="8.2" fill="#475569">Phòng tối bật Flash tự động; bàn hẹp bật Góc rộng</text>
-                  <text x="227" y="147" font-size="8" fill="#64748b">(Nếu bị lóa đèn trần: nghiêng nhẹ máy 10–15°)</text>
+                  <circle cx="196" cy="136" r="9.5" fill="#e11d48"/><text x="196" y="139.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">3</text>
+                  <line x1="184" y1="136" x2="136" y2="136" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-2)"/>
+                  <text x="212" y="133" font-size="9.8" font-weight="700" fill="#0f172a">Giữ máy song song khớp 4 góc</text>
+                  <text x="212" y="146" font-size="8.4" fill="#475569">Phòng tối bật Flash tự động; bàn hẹp bật Góc rộng</text>
+                  <text x="212" y="158" font-size="8" fill="#64748b">(Nếu bị lóa đèn trần: nghiêng nhẹ máy 10–15°)</text>
 
-                  <circle cx="212" cy="211" r="9" fill="#e11d48"/><text x="212" y="214.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">4</text>
-                  <line x1="201" y1="211" x2="171" y2="211" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-2)"/>
-                  <text x="227" y="208" font-size="9.5" font-weight="700" fill="#0f172a">Chụp tự động hoặc bấm Chụp ngay</text>
-                  <text x="227" y="220" font-size="8.2" fill="#475569">Chấm xong chạm ô để sửa tay, nhập điểm Tự luận</text>
+                  <circle cx="196" cy="235" r="9.5" fill="#e11d48"/><text x="196" y="238.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">4</text>
+                  <line x1="184" y1="235" x2="150" y2="235" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-2)"/>
+                  <text x="212" y="232" font-size="9.8" font-weight="700" fill="#0f172a">Chụp tự động hoặc bấm Chụp ngay</text>
+                  <text x="212" y="245" font-size="8.4" fill="#475569">Chấm xong chạm ô để sửa tay, nhập điểm Tự luận</text>
                 </svg>
               </div>
 
-              <!-- Hình ĐT 3 -->
+              <!-- Hình ĐT 3 (Khung điện thoại tỉ lệ 16:9: 144x256) -->
               <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
                 <div class="text-[11px] font-bold text-slate-700 mb-1.5">Bước 3 trên Điện thoại — Xuất Excel thống kê, phiếu PDF &amp; chuyển máy mới</div>
-                <svg viewBox="0 0 460 220" class="w-full h-auto block" role="img" aria-label="Minh họa thao tác Bảng điểm và xuất file trên điện thoại có mũi tên chỉ từng bước">
+                <svg viewBox="0 0 460 272" class="w-full h-auto block" role="img" aria-label="Minh họa thao tác Bảng điểm và xuất file trên điện thoại tỉ lệ 16:9 có mũi tên chỉ từng bước">
                   <defs>
                     <marker id="arr-red-3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                       <path d="M 0 1 L 10 5 L 0 9 z" fill="#e11d48"/>
                     </marker>
                   </defs>
-                  <rect x="14" y="8" width="166" height="204" rx="18" fill="#0f172a"/>
-                  <rect x="21" y="18" width="152" height="184" rx="11" fill="#f8fafc"/>
-                  <rect x="76" y="12" width="42" height="4" rx="2" fill="#334155"/>
-                  <rect x="21" y="18" width="152" height="24" rx="10" fill="#ffffff"/>
-                  <text x="29" y="33" font-size="9.5" font-weight="700" fill="#0f172a">Bảng điểm</text>
-                  <rect x="27" y="47" width="68" height="20" rx="6" fill="#059669"/>
-                  <text x="61" y="60" text-anchor="middle" font-size="7.2" font-weight="700" fill="#ffffff">Xuất Excel</text>
-                  <rect x="99" y="47" width="68" height="20" rx="6" fill="#0f766e"/>
-                  <text x="133" y="60" text-anchor="middle" font-size="7.2" font-weight="700" fill="#ffffff">Thống kê .xlsx</text>
-                  <rect x="27" y="72" width="68" height="20" rx="6" fill="#e11d48"/>
-                  <text x="61" y="85" text-anchor="middle" font-size="7.2" font-weight="700" fill="#ffffff">Phiếu (.pdf)</text>
-                  <rect x="99" y="72" width="68" height="20" rx="6" fill="#0369a1"/>
-                  <text x="133" y="85" text-anchor="middle" font-size="7.2" font-weight="700" fill="#ffffff">Phiếu (.zip)</text>
-                  <rect x="27" y="97" width="140" height="20" rx="6" fill="#f0fdfa" stroke="#99f6e4"/>
-                  <text x="97" y="110" text-anchor="middle" font-size="7.5" font-weight="700" fill="#0f766e">Sao lưu / Khôi phục (.json / .txt)</text>
-                  <rect x="27" y="123" width="140" height="19" rx="5" fill="#ffffff" stroke="#cbd5e1"/>
-                  <text x="34" y="135" font-size="7.5" fill="#334155">Lọc lớp: Lớp 10/6 (43 bài) ▾</text>
-                  <rect x="27" y="148" width="67" height="24" rx="5" fill="#ffffff" stroke="#e2e8f0"/>
-                  <text x="34" y="159" font-size="6.8" fill="#64748b">ĐIỂM TB</text>
-                  <text x="34" y="169" font-size="9" font-weight="700" fill="#0f766e">7.85</text>
-                  <rect x="100" y="148" width="67" height="24" rx="5" fill="#ffffff" stroke="#e2e8f0"/>
-                  <text x="107" y="159" font-size="6.8" fill="#64748b">ĐẠT &gt;=50%</text>
-                  <text x="107" y="169" font-size="9" font-weight="700" fill="#059669">95%</text>
-                  <rect x="21" y="177" width="152" height="25" rx="8" fill="#ffffff" stroke="#e2e8f0"/>
-                  <rect x="132" y="179" width="38" height="21" rx="5" fill="#f0fdfa"/>
-                  <text x="42" y="192" text-anchor="middle" font-size="7.2" fill="#64748b">Kỳ thi</text>
-                  <text x="79" y="192" text-anchor="middle" font-size="7.2" fill="#64748b">Chấm</text>
-                  <text x="113" y="192" text-anchor="middle" font-size="7.2" fill="#64748b">Mẫu</text>
-                  <text x="151" y="192" text-anchor="middle" font-size="7.2" font-weight="700" fill="#0f766e">Điểm</text>
+                  <!-- Khung điện thoại 9:16 (144x256) -->
+                  <rect x="14" y="8" width="144" height="256" rx="18" fill="#0f172a"/>
+                  <rect x="20" y="18" width="132" height="236" rx="12" fill="#f8fafc"/>
+                  <rect x="67" y="12" width="38" height="3.5" rx="1.75" fill="#334155"/>
+                  <!-- Header -->
+                  <rect x="20" y="18" width="132" height="25" rx="10" fill="#ffffff"/>
+                  <text x="27" y="33.5" font-size="9" font-weight="700" fill="#0f172a">Bảng điểm</text>
+                  <!-- Nút xuất -->
+                  <rect x="26" y="49" width="58" height="22" rx="6" fill="#059669"/>
+                  <text x="55" y="63" text-anchor="middle" font-size="7" font-weight="700" fill="#ffffff">Xuất Excel</text>
+                  <rect x="88" y="49" width="58" height="22" rx="6" fill="#0f766e"/>
+                  <text x="117" y="63" text-anchor="middle" font-size="7" font-weight="700" fill="#ffffff">Thống kê .xlsx</text>
 
-                  <circle cx="212" cy="57" r="9" fill="#e11d48"/><text x="212" y="60.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">1</text>
-                  <line x1="201" y1="57" x2="171" y2="57" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-3)"/>
-                  <text x="227" y="55" font-size="9.5" font-weight="700" fill="#0f172a">Xuất Excel bảng điểm &amp; Thống kê</text>
-                  <text x="227" y="67" font-size="8.2" fill="#475569">Bảng điểm tách từng lớp; Thống kê 4 trang tự động</text>
+                  <rect x="26" y="77" width="58" height="22" rx="6" fill="#e11d48"/>
+                  <text x="55" y="91" text-anchor="middle" font-size="7" font-weight="700" fill="#ffffff">Phiếu (.pdf)</text>
+                  <rect x="88" y="77" width="58" height="22" rx="6" fill="#0369a1"/>
+                  <text x="117" y="91" text-anchor="middle" font-size="7" font-weight="700" fill="#ffffff">Phiếu (.zip)</text>
 
-                  <circle cx="212" cy="83" r="9" fill="#e11d48"/><text x="212" y="86.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">2</text>
-                  <line x1="201" y1="83" x2="171" y2="83" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-3)"/>
-                  <text x="227" y="81" font-size="9.5" font-weight="700" fill="#0f172a">Xuất phiếu trả bài (.pdf / .zip)</text>
-                  <text x="227" y="93" font-size="8.2" fill="#475569">File PDF A4 gộp 1 trang/học sinh để xem hoặc in ngay</text>
+                  <rect x="26" y="105" width="120" height="22" rx="6" fill="#f0fdfa" stroke="#99f6e4"/>
+                  <text x="86" y="119" text-anchor="middle" font-size="7" font-weight="700" fill="#0f766e">Sao lưu / Khôi phục (.txt / .json)</text>
+                  <!-- Lọc lớp -->
+                  <rect x="26" y="135" width="120" height="20" rx="5" fill="#ffffff" stroke="#cbd5e1"/>
+                  <text x="32" y="148" font-size="7" fill="#334155">Lọc lớp: Lớp 10/6 (43 bài) ▾</text>
+                  <!-- Thẻ KPI -->
+                  <rect x="26" y="162" width="58" height="28" rx="5.5" fill="#ffffff" stroke="#e2e8f0"/>
+                  <text x="32" y="173" font-size="6.5" fill="#64748b">ĐIỂM TB</text>
+                  <text x="32" y="185" font-size="9" font-weight="700" fill="#0f766e">7.85</text>
+                  <rect x="88" y="162" width="58" height="28" rx="5.5" fill="#ffffff" stroke="#e2e8f0"/>
+                  <text x="94" y="173" font-size="6.5" fill="#64748b">ĐẠT &gt;=50%</text>
+                  <text x="94" y="185" font-size="9" font-weight="700" fill="#059669">95%</text>
+                  <!-- Mini biểu đồ phổ điểm -->
+                  <rect x="26" y="195" width="120" height="23" rx="5" fill="#ffffff" stroke="#e2e8f0"/>
+                  <rect x="38" y="207" width="10" height="8" rx="1.5" fill="#f59e0b"/>
+                  <rect x="54" y="202" width="10" height="13" rx="1.5" fill="#10b981"/>
+                  <rect x="70" y="199" width="10" height="16" rx="1.5" fill="#059669"/>
+                  <rect x="86" y="203" width="10" height="12" rx="1.5" fill="#0f766e"/>
+                  <rect x="102" y="206" width="10" height="9" rx="1.5" fill="#0284c7"/>
+                  <!-- Bottom nav -->
+                  <rect x="20" y="224" width="132" height="30" rx="8" fill="#ffffff" stroke="#e2e8f0"/>
+                  <rect x="116" y="227" width="33" height="24" rx="5.5" fill="#f0fdfa"/>
+                  <text x="37" y="242" text-anchor="middle" font-size="7" fill="#64748b">Kỳ thi</text>
+                  <text x="69" y="242" text-anchor="middle" font-size="7" fill="#64748b">Chấm</text>
+                  <text x="100" y="242" text-anchor="middle" font-size="7" fill="#64748b">Mẫu</text>
+                  <text x="132.5" y="242" text-anchor="middle" font-size="7" font-weight="700" fill="#0f766e">Điểm</text>
 
-                  <circle cx="212" cy="110" r="9" fill="#e11d48"/><text x="212" y="113.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">3</text>
-                  <line x1="201" y1="110" x2="171" y2="110" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-3)"/>
-                  <text x="227" y="108" font-size="9.5" font-weight="700" fill="#0f172a">Chuyển dữ liệu sang ĐT / PC mới</text>
-                  <text x="227" y="120" font-size="8.2" fill="#475569">Xuất tệp .txt gửi Zalo → máy mới bấm Nạp là xong</text>
+                  <!-- 4 mũi tên đỏ -->
+                  <circle cx="196" cy="60" r="9.5" fill="#e11d48"/><text x="196" y="63.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">1</text>
+                  <line x1="184" y1="60" x2="150" y2="60" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-3)"/>
+                  <text x="212" y="57" font-size="9.8" font-weight="700" fill="#0f172a">Xuất Excel bảng điểm &amp; Thống kê</text>
+                  <text x="212" y="70" font-size="8.4" fill="#475569">Bảng điểm tách từng lớp; Thống kê 4 trang tự động</text>
 
-                  <circle cx="212" cy="136" r="9" fill="#e11d48"/><text x="212" y="139.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">4</text>
-                  <line x1="201" y1="136" x2="171" y2="133" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-3)"/>
-                  <text x="227" y="134" font-size="9.5" font-weight="700" fill="#0f172a">Lọc riêng từng lớp trước khi xuất</text>
-                  <text x="227" y="146" font-size="8.2" fill="#475569">Mọi báo cáo Zalo, Excel, PDF sẽ xuất đúng lớp chọn</text>
+                  <circle cx="196" cy="88" r="9.5" fill="#e11d48"/><text x="196" y="91.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">2</text>
+                  <line x1="184" y1="88" x2="150" y2="88" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-3)"/>
+                  <text x="212" y="85" font-size="9.8" font-weight="700" fill="#0f172a">Xuất phiếu trả bài (.pdf / .zip)</text>
+                  <text x="212" y="98" font-size="8.4" fill="#475569">File PDF A4 gộp 1 trang/học sinh để xem hoặc in ngay</text>
+
+                  <circle cx="196" cy="116" r="9.5" fill="#e11d48"/><text x="196" y="119.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">3</text>
+                  <line x1="184" y1="116" x2="150" y2="116" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-3)"/>
+                  <text x="212" y="113" font-size="9.8" font-weight="700" fill="#0f172a">Chuyển dữ liệu sang ĐT / PC mới</text>
+                  <text x="212" y="126" font-size="8.4" fill="#475569">Xuất tệp .txt gửi Zalo → máy mới bấm Nạp là xong</text>
+
+                  <circle cx="196" cy="145" r="9.5" fill="#e11d48"/><text x="196" y="148.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">4</text>
+                  <line x1="184" y1="145" x2="150" y2="145" stroke="#e11d48" stroke-width="1.8" marker-end="url(#arr-red-3)"/>
+                  <text x="212" y="142" font-size="9.8" font-weight="700" fill="#0f172a">Lọc riêng từng lớp trước khi xuất</text>
+                  <text x="212" y="155" font-size="8.4" fill="#475569">Mọi báo cáo Zalo, Excel, PDF sẽ xuất đúng lớp chọn</text>
                 </svg>
               </div>
             </div>

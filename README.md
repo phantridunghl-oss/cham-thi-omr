@@ -1,4 +1,4 @@
-# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.33.0
+# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.33.2
 
 Ứng dụng web tiến bộ (PWA) chấm phiếu trả lời trắc nghiệm **thuần JavaScript + HTML5 Canvas 2D**, hoạt động **100% ngoại tuyến** trên điện thoại và máy tính, không cần máy chủ, dữ liệu lưu riêng tư ngay trên thiết bị.
 
@@ -65,12 +65,13 @@ Bấm **Tải mẫu Excel (.xlsx)**, **Tải mẫu Word (.docx)** hoặc **Mẫu
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_30_1.ps1"
 ```
-3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.33.0` mới nhất (dữ liệu đã chấm không bị mất).
+3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.33.2` mới nhất (dữ liệu đã chấm không bị mất).
 
 ---
 
 ## Lịch sử phiên bản gần đây
 
+- **v2.33.2:** Thêm sẵn 5 kiểu giọng đọc tiếng Việt trong mục Chọn giọng đọc (Nữ chuẩn, Nữ cao nhẹ, Nam trầm ấm, Nam rõ dứt khoát, Đọc chậm rõ từng câu) kèm phát nghe thử ngay khi chọn.
 - **v2.33.0:** Thêm nút **Xuất toàn bộ dữ liệu (.txt)** trong hộp thoại Sao lưu/Khôi phục để dễ gửi Zalo sang ĐT/PC mới; thêm **Xuất thống kê (.xlsx)** (4 trang: Tổng quan, So sánh lớp, Phổ điểm, Thống kê câu sai); bổ sung mục **Hướng dẫn trực quan trên Điện thoại** với 3 sơ đồ màn hình điện thoại có mũi tên đỏ đánh số chỉ từng bước.
 - **v2.32.0:** Hỗ trợ nhập/xuất tệp `.txt` cho Đáp án (dạng bảng hoặc viết gọn), Danh sách lớp, Bảng điểm và Sao lưu/Khôi phục; thêm nút **Xuất phiếu trả bài (.pdf)** gộp toàn bộ bài đã chấm thành file PDF A4 (1 trang/học sinh) 100% ngoại tuyến.
 - **v2.31.0:** Đóng gói sẵn JSZip cục bộ (`vendor/jszip.min.js`) để đọc/xuất Excel, Word, ZIP 100% ngoại tuyến; hỗ trợ đọc file đáp án Excel dạng bảng dài (`Mã đề | Phần | Câu | Ý | Đáp án`); sửa lỗi làm tròn số thập phân Excel (`72,1`, `81,9`) và sửa màu hiển thị nút `Xuất Excel (.xlsx)` trên bảng điểm.

@@ -64,8 +64,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, exportAnswerKeyTemplateTxt, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportRosterTemplateTxt, exportScoresXlsx, exportStatsXlsx, exportScoresTxt } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.33.0';
-export const APP_VERSION_LABEL = 'v2.33.0';
+export const APP_VERSION = 'v2.33.2';
+export const APP_VERSION_LABEL = 'v2.33.2';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -781,45 +781,76 @@ function isVietnameseVoice(v) {
   return lang.startsWith('vi') || /viet|tiếng việt|hoaimy|namminh|linh/i.test(name);
 }
 
-function getSelectedSpeechVoice() {
-  if (!('speechSynthesis' in window)) return null;
-  const voices = window.speechSynthesis.getVoices?.() || [];
-  if (!voices.length) return null;
+const SPEECH_VOICE_PRESETS = [
+  { id: 'preset:nu_chuan', label: 'Giọng Nữ chuẩn (rõ ràng)', gender: 'female', pitch: 1.06, rateMul: 1.0 },
+  { id: 'preset:nu_nhe', label: 'Giọng Nữ cao, nhẹ nhàng', gender: 'female', pitch: 1.22, rateMul: 0.98 },
+  { id: 'preset:nam_tram', label: 'Giọng Nam trầm, ấm', gender: 'male', pitch: 0.78, rateMul: 0.96 },
+  { id: 'preset:nam_ro', label: 'Giọng Nam rõ, dứt khoát', gender: 'male', pitch: 0.88, rateMul: 1.04 },
+  { id: 'preset:cham_ro', label: 'Giọng Đọc chậm, rõ từng câu', gender: 'any', pitch: 1.0, rateMul: 0.84 }
+];
+
+function getSelectedSpeechProfile() {
   const savedUri = getSavedSpeechVoiceURI();
-  if (savedUri) {
-    const matched = voices.find((v) => v.voiceURI === savedUri || v.name === savedUri);
-    if (matched) return matched;
+  const preset = SPEECH_VOICE_PRESETS.find((p) => p.id === savedUri) || null;
+  const voices = ('speechSynthesis' in window) ? (window.speechSynthesis.getVoices?.() || []) : [];
+  const viVoices = voices.filter(isVietnameseVoice);
+
+  if (preset) {
+    let voice = null;
+    if (preset.gender === 'male') {
+      voice = viVoices.find((v) => /namminh|male|nam|an/i.test(v.name || '')) || viVoices[0] || null;
+    } else if (preset.gender === 'female') {
+      voice = viVoices.find((v) => /hoaimy|linh|female|nữ|nu/i.test(v.name || '')) || viVoices[0] || null;
+    } else {
+      voice = viVoices[0] || null;
+    }
+    return { voice, pitch: preset.pitch, rateMul: preset.rateMul };
   }
-  return voices.find(isVietnameseVoice) || null;
+
+  if (savedUri && voices.length) {
+    const matched = voices.find((v) => v.voiceURI === savedUri || v.name === savedUri);
+    if (matched) return { voice: matched, pitch: 1.0, rateMul: 1.0 };
+  }
+  return { voice: viVoices[0] || null, pitch: 1.0, rateMul: 1.0 };
 }
 
 function populateSpeechVoiceSelect() {
   const sel = document.getElementById('select-read-voice');
-  if (!sel || !('speechSynthesis' in window)) return;
-  const voices = window.speechSynthesis.getVoices?.() || [];
+  if (!sel) return;
+  const voices = ('speechSynthesis' in window) ? (window.speechSynthesis.getVoices?.() || []) : [];
   const savedUri = getSavedSpeechVoiceURI();
   const viVoices = voices.filter(isVietnameseVoice);
-  const list = viVoices.length ? viVoices : voices.slice(0, 20);
-  const opts = ['<option value="">Mặc định (Tiếng Việt)</option>'];
-  for (const v of list) {
-    const cleanName = String(v.name || v.voiceURI).replace(/Microsoft |Google /g, (m) => m).trim();
-    const label = `${cleanName}${v.lang ? ` (${v.lang})` : ''}`;
-    opts.push(`<option value="${escapeHtml(v.voiceURI)}">${escapeHtml(label)}</option>`);
+
+  const presetOpts = [
+    '<option value="">Mặc định (Tiếng Việt chuẩn)</option>',
+    ...SPEECH_VOICE_PRESETS.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.label)}</option>`)
+  ];
+
+  let html = `<optgroup label="Giọng đọc cài sẵn">${presetOpts.join('')}</optgroup>`;
+  const sysList = viVoices.length ? viVoices : voices.slice(0, 12);
+  if (sysList.length) {
+    const sysOpts = sysList.map((v) => {
+      const cleanName = String(v.name || v.voiceURI).trim();
+      const label = `${cleanName}${v.lang ? ` (${v.lang})` : ''}`;
+      return `<option value="${escapeHtml(v.voiceURI)}">${escapeHtml(label)}</option>`;
+    });
+    html += `<optgroup label="Giọng trên thiết bị">${sysOpts.join('')}</optgroup>`;
   }
-  sel.innerHTML = opts.join('');
-  if (savedUri && list.some((v) => v.voiceURI === savedUri)) {
-    sel.value = savedUri;
-  } else {
-    sel.value = '';
-  }
+  sel.innerHTML = html;
+
+  const isPreset = SPEECH_VOICE_PRESETS.some((p) => p.id === savedUri);
+  const isSys = sysList.some((v) => v.voiceURI === savedUri);
+  sel.value = (isPreset || isSys) ? savedUri : '';
 }
 
 function sayVietnamese(items) {
   if (!('speechSynthesis' in window)) return showToast('Thiết bị này không hỗ trợ đọc giọng nói.');
   stopVietnameseSpeech();
   const seq = speechSeqId;
-  const rate = getSpeechRate();
-  const voice = getSelectedSpeechVoice();
+  const profile = getSelectedSpeechProfile();
+  const baseRate = getSpeechRate();
+  const rate = Math.max(0.5, Math.min(2.0, Math.round(baseRate * profile.rateMul * 100) / 100));
+  const voice = profile.voice;
   const queue = (items || [])
     .map((item) => typeof item === 'string' ? { text: item, pauseAfter: 550 } : item)
     .filter((item) => item && String(item.text || '').trim());
@@ -837,6 +868,7 @@ function sayVietnamese(items) {
         utter.lang = 'vi-VN';
       }
       utter.rate = rate;
+      utter.pitch = profile.pitch;
       let finished = false;
       const next = () => {
         if (finished || seq !== speechSeqId) return;
@@ -4486,8 +4518,9 @@ function bindEvents() {
   document.getElementById('select-read-voice')?.addEventListener('change', (e) => {
     const uri = e.target.value;
     setSavedSpeechVoiceURI(uri);
-    const chosenText = e.target.selectedOptions?.[0]?.textContent || 'Mặc định (Tiếng Việt)';
+    const chosenText = e.target.selectedOptions?.[0]?.textContent || 'Mặc định (Tiếng Việt chuẩn)';
     showToast(`Đã chọn giọng đọc: ${chosenText}`);
+    sayVietnamese([{ text: 'Xin chào, đây là giọng đọc chấm bài.', pauseAfter: 0 }]);
   });
   for (const id of ['toggle-voice-score', 'toggle-auto-capture', 'toggle-auto-torch']) {
     const box = document.getElementById(id);
