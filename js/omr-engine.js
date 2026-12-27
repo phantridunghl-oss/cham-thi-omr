@@ -11,7 +11,8 @@ import { generateBubbleCoordinates, getTemplate } from './templates.js';
 
 export const WARPED_WIDTH = 1000;
 export const WARPED_HEIGHT = 1414;
-const MIN_TEMPLATE_MATCH = 0.35;
+const MIN_TEMPLATE_MATCH = 0.48;
+const REJECT_RETAKE_MSG = 'Chụp lại: thẳng hơn / gần hơn';
 
 export const OMR_THRESHOLDS = {
   BLANK_MAX: 0.28,
@@ -111,9 +112,18 @@ export function adaptiveThresholdBinary(gray, width, height, radius = 16, ratio 
 // ============================================================================
 
 function orderQuadPoints(pts) {
-  const sumSorted = [...pts].sort((a, b) => (a.x + a.y) - (b.x + b.y));
-  const diffSorted = [...pts].sort((a, b) => (a.y - a.x) - (b.y - b.x));
-  return [sumSorted[0], diffSorted[0], sumSorted[3], diffSorted[3]];
+  const cx = (pts[0].x + pts[1].x + pts[2].x + pts[3].x) / 4;
+  const cy = (pts[0].y + pts[1].y + pts[2].y + pts[3].y) / 4;
+  // Sắp theo chiều kim đồng hồ quanh tâm (ổn định ở mọi góc xoay, không bao giờ trùng đỉnh)
+  const cw = [...pts].sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const pair0 = (dist(cw[0], cw[1]) + dist(cw[2], cw[3])) / 2;
+  const pair1 = (dist(cw[1], cw[2]) + dist(cw[3], cw[0])) / 2;
+  // Chọn cạnh ngắn làm cạnh trên (phiếu dọc) và xoay về hướng đầu phiếu nằm trên nhất
+  const startCandidates = pair0 <= pair1 ? [0, 2] : [1, 3];
+  const topY = (s) => (cw[s].y + cw[(s + 1) % 4].y) / 2;
+  const start = topY(startCandidates[0]) <= topY(startCandidates[1]) ? startCandidates[0] : startCandidates[1];
+  return [cw[start], cw[(start + 1) % 4], cw[(start + 2) % 4], cw[(start + 3) % 4]];
 }
 
 function quadArea(pts) {
@@ -123,6 +133,94 @@ function quadArea(pts) {
     area += pts[i].x * pts[j].y - pts[j].x * pts[i].y;
   }
   return Math.abs(area) * 0.5;
+}
+
+/**
+ * Kiểm tra tứ giác 4 góc hợp lệ (lồi, góc không méo bất thường, tỉ lệ cạnh hợp lý, không quá nhỏ).
+ */
+function validateSheetQuad(quad, imgW, imgH, { minAreaFrac = 0.16, minSidePx = 0 } = {}) {
+  if (!quad || quad.length !== 4) return { ok: false, reason: 'missing' };
+  const imgArea = imgW * imgH;
+  const qArea = quadArea(quad);
+  if (qArea < imgArea * minAreaFrac) return { ok: false, reason: 'too_small' };
+
+  // Kiểm tra lồi và góc trong tại cả 4 đỉnh (48°..132°)
+  let sign = 0;
+  let maxCos = 0;
+  const edges = [];
+  for (let i = 0; i < 4; i++) {
+    const prev = quad[(i + 3) % 4];
+    const curr = quad[i];
+    const next = quad[(i + 1) % 4];
+    const v1x = prev.x - curr.x, v1y = prev.y - curr.y;
+    const v2x = next.x - curr.x, v2y = next.y - curr.y;
+    const l1 = Math.hypot(v1x, v1y);
+    const l2 = Math.hypot(v2x, v2y);
+    if (l1 < 10 || l2 < 10) return { ok: false, reason: 'too_small' };
+    edges.push(l2);
+    const cross = v1x * v2y - v1y * v2x;
+    if (Math.abs(cross) < 1e-3) return { ok: false, reason: 'distorted' };
+    const s = cross > 0 ? 1 : -1;
+    if (sign && s !== sign) return { ok: false, reason: 'distorted' };
+    sign = s;
+    const cosA = Math.abs((v1x * v2x + v1y * v2y) / (l1 * l2));
+    if (cosA > 0.67) return { ok: false, reason: 'distorted' };
+    if (cosA > maxCos) maxCos = cosA;
+  }
+
+  const [eTop, eRight, eBot, eLeft] = edges;
+  const minEdge = Math.min(eTop, eRight, eBot, eLeft);
+  if (minSidePx > 0 && minEdge < minSidePx) return { ok: false, reason: 'too_small' };
+
+  // Cạnh đối không chênh lệch quá mức (chặn trường hợp thiếu góc chọn nhầm ô trong ruột)
+  if (Math.max(eTop, eBot) / Math.min(eTop, eBot) > 1.85) return { ok: false, reason: 'distorted' };
+  if (Math.max(eLeft, eRight) / Math.min(eLeft, eRight) > 1.85) return { ok: false, reason: 'distorted' };
+
+  const avgW = (eTop + eBot) / 2;
+  const avgH = (eLeft + eRight) / 2;
+  const ratio = Math.min(avgW, avgH) / Math.max(avgW, avgH);
+  if (ratio < 0.42) return { ok: false, reason: 'distorted' };
+
+  return { ok: true, area: qArea, maxCos };
+}
+
+/** Tìm các bộ 4 ô góc hợp lệ chịu xoay tới ±45° từ tập ứng viên ô đen trên giấy. */
+function findRotatedQuads(blobs, w, h, maxResults = 6) {
+  if (blobs.length < 4) return [];
+  const poolSet = new Set();
+  for (let k = 0; k < 8; k++) {
+    const a = (k * Math.PI) / 4;
+    const dx = Math.cos(a), dy = Math.sin(a);
+    const sorted = [...blobs].sort((p, q) => (q.x * dx + q.y * dy) - (p.x * dx + p.y * dy));
+    for (let i = 0; i < Math.min(2, sorted.length); i++) poolSet.add(sorted[i]);
+  }
+  const byArea = [...blobs].sort((a, b) => b.area - a.area);
+  for (const b of byArea) {
+    if (poolSet.size >= 16) break;
+    poolSet.add(b);
+  }
+  const pool = [...poolSet];
+  const n = pool.length;
+  const ranked = [];
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      for (let k = j + 1; k < n; k++) {
+        for (let l = k + 1; l < n; l++) {
+          const pts = [pool[i], pool[j], pool[k], pool[l]];
+          const minA = Math.min(pts[0].area, pts[1].area, pts[2].area, pts[3].area);
+          const maxA = Math.max(pts[0].area, pts[1].area, pts[2].area, pts[3].area);
+          if (maxA > minA * 2.8) continue;
+          const ordered = orderQuadPoints(pts);
+          const v = validateSheetQuad(ordered, w, h, { minAreaFrac: 0.16 });
+          if (!v.ok) continue;
+          const rankScore = v.area * (1 - v.maxCos * 0.45);
+          ranked.push({ quad: ordered, rankScore });
+        }
+      }
+    }
+  }
+  ranked.sort((a, b) => b.rankScore - a.rankScore);
+  return ranked.slice(0, maxResults).map((r) => r.quad);
 }
 
 /** Ô định vị thật: ô đen đặc được bao quanh bởi giấy sáng (loại hoa văn nền bàn). */
@@ -197,7 +295,7 @@ function cropImageData(img, box) {
  */
 function matchCornersToTemplate(imageData, bubbles) {
   const { data, width: w, height: h } = imageData;
-  const blobs = detectCornersInRegion(imageData, true).filter((c) => c.extent >= 0.72);
+  const blobs = detectCornersInRegion(imageData, true).filter((c) => c.extent >= 0.44);
   if (blobs.length < 4) return [];
   const near = [[0, 0], [w, 0], [w, h], [0, h]].map(([tx, ty]) => blobs
     .filter((c) => Math.abs(c.x - tx) < w * 0.6 && Math.abs(c.y - ty) < h * 0.6)
@@ -223,8 +321,10 @@ function matchCornersToTemplate(imageData, bubbles) {
     const quad = [tl, tr, br, bl];
     if (new Set(quad).size < 4) continue;
     const areas = quad.map((c) => c.area);
-    if (Math.max(...areas) > Math.min(...areas) * 2.6 || quadArea(quad) < w * h * 0.12) continue;
-    const H = solveHomography(unit, quad);
+    if (Math.max(...areas) > Math.min(...areas) * 2.6) continue;
+    const orderedQuad = orderQuadPoints(quad);
+    if (!validateSheetQuad(orderedQuad, w, h, { minAreaFrac: 0.16 }).ok) continue;
+    const H = solveHomography(unit, orderedQuad);
     if (!H) continue;
     const m = Array.isArray(H[0]) ? H.flat() : H;
     let up = 0;
@@ -242,7 +342,7 @@ function matchCornersToTemplate(imageData, bubbles) {
     }
     const score = Math.max(up, down) / points.length;
     if (found.length < 3 || score > found[found.length - 1].score) {
-      found.push({ quad, score });
+      found.push({ quad: orderedQuad, score });
       found.sort((a, b) => b.score - a.score);
       found.length = Math.min(found.length, 3);
     }
@@ -274,6 +374,10 @@ function findCornerCandidates(imageData) {
   const list = [];
   const direct = detectCornersInRegion(imageData);
   if (direct) list.push(direct);
+  const allBlobs = detectCornersInRegion(imageData, true);
+  for (const rq of findRotatedQuads(allBlobs, imageData.width, imageData.height, 6)) {
+    list.push(rq);
+  }
   for (const minLight of [180, 150, 115, 85]) {
     const box = findPaperBox(imageData, minLight);
     if (!box) continue;
@@ -502,7 +606,7 @@ function detectCornersInRegion(imageData, blobsOnly = false) {
 
       const aspect = bw / bh;
       const extent = area / (bw * bh);
-      if (aspect >= 0.55 && aspect <= 1.75 && extent >= 0.52) {
+      if (aspect >= 0.55 && aspect <= 1.75 && extent >= 0.42) {
         candidates.push({
           x: sumX / area,
           y: sumY / area,
@@ -516,7 +620,7 @@ function detectCornersInRegion(imageData, blobsOnly = false) {
   }
 
   // Ưu tiên ứng viên nằm trên giấy; chỉ dùng tất cả khi không đủ 4
-  const onPaper = candidates.filter((c) => c.extent >= 0.6 && isOnPaper(gray, w, h, c));
+  const onPaper = candidates.filter((c) => c.extent >= 0.44 && isOnPaper(gray, w, h, c));
   if (onPaper.length >= 4) candidates.splice(0, candidates.length, ...onPaper);
 
   if (blobsOnly) return candidates;
@@ -554,8 +658,7 @@ function detectCornersInRegion(imageData, blobsOnly = false) {
   }
 
   const ordered = orderQuadPoints(corners);
-  const qArea = quadArea(ordered);
-  if (qArea < imgArea * 0.15) return null;
+  if (!validateSheetQuad(ordered, w, h, { minAreaFrac: 0.16 }).ok) return null;
 
   return ordered;
 }
@@ -617,13 +720,13 @@ export function detectFiducialCornersPartial(imageData) {
       if (bw > maxDim || bh > maxDim) continue;
       const aspect = bw / bh;
       const extent = area / (bw * bh);
-      if (aspect >= 0.55 && aspect <= 1.75 && extent >= 0.50) {
+      if (aspect >= 0.55 && aspect <= 1.75 && extent >= 0.42) {
         candidates.push({ x: sumX / area, y: sumY / area, bw, bh, area });
       }
     }
   }
 
-  const onPaper = candidates.filter((c) => c.area / (c.bw * c.bh) >= 0.6 && isOnPaper(gray, w, h, c));
+  const onPaper = candidates.filter((c) => c.area / (c.bw * c.bh) >= 0.44 && isOnPaper(gray, w, h, c));
   if (onPaper.length >= 4) candidates.splice(0, candidates.length, ...onPaper);
 
   const targets = [
@@ -664,10 +767,21 @@ export function detectFiducialCornersPartial(imageData) {
   let found = false;
   let corners = null;
   if (foundCount === 4) {
-    const pxPts = partial.map((p) => ({ x: p.x * w, y: p.y * h }));
-    if (quadArea(pxPts) >= imgArea * 0.25) {
+    const pxPts = orderQuadPoints(partial.map((p) => ({ x: p.x * w, y: p.y * h })));
+    if (validateSheetQuad(pxPts, w, h, { minAreaFrac: 0.20 }).ok) {
       found = true;
-      corners = partial.map((p) => ({ x: p.x, y: p.y }));
+      corners = pxPts.map((p) => ({ x: p.x / w, y: p.y / h }));
+    }
+  }
+  if (!found && candidates.length >= 4) {
+    const rotBest = findRotatedQuads(candidates, w, h, 1)[0];
+    if (rotBest && validateSheetQuad(rotBest, w, h, { minAreaFrac: 0.20 }).ok) {
+      found = true;
+      foundCount = 4;
+      corners = rotBest.map((p) => ({ x: p.x / w, y: p.y / h }));
+      for (let i = 0; i < 4; i++) {
+        partial[i] = { x: rotBest[i].x / w, y: rotBest[i].y / h, bw: rotBest[i].bw / w, bh: rotBest[i].bh / h };
+      }
     }
   }
 
@@ -1340,7 +1454,11 @@ export async function processSheetImage(sourceElement, template, calibrationOver
     ? findTableQuads(detImageData, template.tableCorners)
     : [...matchCornersToTemplate(detImageData, bubbles), ...findCornerCandidates(detImageData)];
   for (const set of candidates) {
-    const canvas = warpFrom(set.map((p) => ({ x: p.x / detectScale, y: p.y / detectScale })));
+    const srcSet = set.map((p) => ({ x: p.x / detectScale, y: p.y / detectScale }));
+    if (!template.tableCorners && !validateSheetQuad(srcSet, srcCanvas.width, srcCanvas.height, { minAreaFrac: 0.16, minSidePx: 260 }).ok) {
+      continue;
+    }
+    const canvas = warpFrom(srcSet);
     const data = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
     const bin = adaptiveThresholdBinary(rgbaToGray(data.data, canvas.width, canvas.height), canvas.width, canvas.height, 20, 0.85, 14, 175);
     const score = Math.max(
@@ -1352,37 +1470,48 @@ export async function processSheetImage(sourceElement, template, calibrationOver
     if (score > 0.9) break;
   }
 
-  // Bộ góc không khớp mẫu (ví dụ bắt nhầm hoa văn nền) thì coi như chưa tìm thấy
+  // Không chắc 4 góc (méo bất thường, thiếu góc) hoặc phiếu quá nhỏ -> không chấm
   const perspectiveFallback = !best || best.score < MIN_TEMPLATE_MATCH;
-  let warpedCanvas = perspectiveFallback
-    ? warpFrom([
-      { x: 0, y: 0 },
-      { x: srcCanvas.width - 1, y: 0 },
-      { x: srcCanvas.width - 1, y: srcCanvas.height - 1 },
-      { x: 0, y: srcCanvas.height - 1 }
-    ])
-    : best.canvas;
+  if (perspectiveFallback) {
+    return {
+      sbd: '',
+      examCode: '',
+      answers: { part1: {}, part2: {}, part3: {} },
+      part3Cols: {},
+      doubleFlags: { part1: {}, part2: {}, part3: {} },
+      doubleBubbleIds: [],
+      questionStatuses: { part1: {}, part2: {}, part3: {} },
+      issues: [REJECT_RETAKE_MSG],
+      bubbles: [],
+      sectionBoxes: {},
+      warpedDataUrl: '',
+      rotationApplied,
+      rotatedDegrees: rotationApplied,
+      fiducialsFound: false,
+      templateScore: best ? Math.round(best.score * 100) / 100 : 0,
+      betterTemplateId: null,
+      perspectiveFallback: true,
+      rejectReason: REJECT_RETAKE_MSG
+    };
+  }
 
+  let warpedCanvas = best.canvas;
   const oriented = autoOrientWarpedCanvas(warpedCanvas, template, calibrationOverride);
   warpedCanvas = oriented.canvas;
   rotationApplied = (rotationApplied + oriented.rotationApplied) % 360;
 
   const read = readBubblesFromWarpedCanvas(warpedCanvas, template, calibrationOverride);
-  if (perspectiveFallback) {
-    read.issues.unshift(template.tableCorners
-      ? 'Chưa thấy đủ 2 khung bảng — hãy chụp lại hoặc căn 4 góc tờ giấy thủ công'
-      : 'Chưa nhận diện đủ 4 góc định vị — đang chấm theo toàn khung ảnh');
-  }
 
   return {
     ...read,
     warpedDataUrl: warpedCanvas.toDataURL('image/jpeg', 0.88),
     rotationApplied,
     rotatedDegrees: rotationApplied,
-    fiducialsFound: !perspectiveFallback,
-    templateScore: best ? Math.round(best.score * 100) / 100 : 0,
-    betterTemplateId: best && !perspectiveFallback ? findBetterTemplate(best, template) : null,
-    perspectiveFallback
+    fiducialsFound: true,
+    templateScore: Math.round(best.score * 100) / 100,
+    betterTemplateId: findBetterTemplate(best, template),
+    perspectiveFallback: false,
+    rejectReason: ''
   };
 }
 

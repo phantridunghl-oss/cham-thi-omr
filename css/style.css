@@ -497,3 +497,272 @@ html[data-font="serif"] body { font-family: 'Noto Serif', 'Times New Roman', ser
   background: transparent;
 }
 .action-menu-item:hover { background: #f1f5f9; }
+
+/* ===== Bảng tùy biến giao diện & thanh kéo cỡ chữ ===== */
+#display-panel .opts-3 { grid-template-columns: repeat(3, 1fr); }
+#display-panel .size-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+#display-panel .size-head p { margin: 0; }
+#display-panel .size-meta { display: inline-flex; align-items: center; gap: 6px; }
+#display-panel .size-badge { font-size: 0.75rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--brand-primary); background: var(--brand-soft); border: 1px solid #99f6e4; border-radius: 999px; padding: 2px 8px; }
+#display-panel .size-reset-btn { padding: 3px 8px; font-size: 0.7rem; border-radius: 8px; }
+#display-panel .size-reset-btn:disabled { opacity: 0.45; cursor: default; }
+#display-panel .size-slider-wrap { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+#display-panel .size-bound { font-size: 0.6875rem; font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+#input-display-size { flex: 1; min-width: 0; accent-color: #0f766e; cursor: pointer; height: 28px; }
+
+/* ===== Hiệu ứng nhẹ 150-250ms (chỉ dùng transform & opacity) ===== */
+.tab-panel.active {
+  animation: fadeIn 180ms ease-out;
+}
+.subtab-panel:not(.hidden) {
+  animation: fadeIn 180ms ease-out;
+}
+#display-panel:not([hidden]),
+.action-menu[open] > .action-menu-panel {
+  animation: uiPopIn 170ms ease-out;
+  transform-origin: top right;
+}
+.action-menu[open] > .action-menu-panel {
+  transform-origin: top left;
+}
+.modal-backdrop:not(.hidden) {
+  animation: uiBackdropFade 180ms ease-out;
+}
+.modal-backdrop:not(.hidden) > div {
+  animation: uiModalPop 200ms ease-out;
+}
+button,
+.action-menu-item,
+label.btn-wrap {
+  transition: transform 150ms ease, opacity 150ms ease;
+}
+button:not(:disabled):active,
+.action-menu-item:active,
+label.btn-wrap:active {
+  transform: scale(0.97);
+}
+@keyframes uiPopIn {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes uiBackdropFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes uiModalPop {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ===== Giao diện Tối (data-theme="dark") — giữ nguyên ảnh phiếu & vòng chấm ===== */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --brand-primary: #2dd4bf;
+  --brand-primary-hover: #14b8a6;
+  --brand-soft: #132a2e;
+  --surface-bg: #0b1120;
+  --surface-card: #111827;
+  --border-subtle: #334155;
+  --text-main: #f1f5f9;
+  --text-muted: #94a3b8;
+}
+html[data-theme="dark"] body {
+  background-color: #0b1120;
+  color: #f1f5f9;
+}
+/* Nền thẻ, thanh tiêu đề, sidebar, thanh dưới, hộp thoại */
+html[data-theme="dark"] .bg-white { background-color: #111827; }
+html[data-theme="dark"] .bg-white\/95 { background-color: rgba(17, 24, 39, 0.94); }
+html[data-theme="dark"] .bg-slate-50,
+html[data-theme="dark"] .bg-slate-50\/40,
+html[data-theme="dark"] .bg-slate-50\/50,
+html[data-theme="dark"] .bg-slate-50\/60,
+html[data-theme="dark"] .bg-slate-50\/70 { background-color: #1e293b; }
+html[data-theme="dark"] .bg-slate-100,
+html[data-theme="dark"] .bg-slate-200\/70 { background-color: #1e293b; }
+html[data-theme="dark"] .bg-slate-200 { background-color: #334155; }
+html[data-theme="dark"] .hover\:bg-slate-50:hover,
+html[data-theme="dark"] .hover\:bg-slate-100:hover { background-color: #273549; }
+
+/* Nền nhấn dịu (brand, emerald, blue, sky, amber, rose, purple, teal, indigo) */
+html[data-theme="dark"] .bg-brand-50,
+html[data-theme="dark"] .bg-brand-50\/40,
+html[data-theme="dark"] .bg-brand-50\/60,
+html[data-theme="dark"] .bg-brand-100,
+html[data-theme="dark"] .bg-teal-50,
+html[data-theme="dark"] .bg-teal-50\/50,
+html[data-theme="dark"] .bg-teal-100 { background-color: #132a2e; }
+html[data-theme="dark"] .hover\:bg-brand-100:hover { background-color: #163b40; }
+html[data-theme="dark"] .bg-emerald-50,
+html[data-theme="dark"] .bg-emerald-50\/70,
+html[data-theme="dark"] .bg-emerald-100 { background-color: #0f2922; }
+html[data-theme="dark"] .hover\:bg-emerald-100:hover { background-color: #14382e; }
+html[data-theme="dark"] .bg-blue-50,
+html[data-theme="dark"] .bg-sky-50,
+html[data-theme="dark"] .bg-sky-50\/70,
+html[data-theme="dark"] .bg-sky-100 { background-color: #13233a; }
+html[data-theme="dark"] .hover\:bg-blue-100:hover { background-color: #193052; }
+html[data-theme="dark"] .bg-indigo-50,
+html[data-theme="dark"] .bg-indigo-100 { background-color: #1d1e3a; }
+html[data-theme="dark"] .bg-purple-50 { background-color: #251a38; }
+html[data-theme="dark"] .bg-amber-50,
+html[data-theme="dark"] .bg-amber-100 { background-color: #2d2312; }
+html[data-theme="dark"] .bg-rose-50,
+html[data-theme="dark"] .bg-rose-50\/80,
+html[data-theme="dark"] .bg-rose-100 { background-color: #2e1720; }
+html[data-theme="dark"] .hover\:bg-rose-50:hover { background-color: #3a1d28; }
+
+/* Viền */
+html[data-theme="dark"] .border-slate-100 { border-color: #1f2937; }
+html[data-theme="dark"] .border-slate-200 { border-color: #334155; }
+html[data-theme="dark"] .border-slate-300 { border-color: #475569; }
+html[data-theme="dark"] .border-brand-200,
+html[data-theme="dark"] .border-teal-200 { border-color: #115e59; }
+html[data-theme="dark"] .border-emerald-200 { border-color: #065f46; }
+html[data-theme="dark"] .border-blue-200,
+html[data-theme="dark"] .border-sky-200 { border-color: #1e40af; }
+html[data-theme="dark"] .border-amber-200 { border-color: #92400e; }
+html[data-theme="dark"] .border-rose-200 { border-color: #9f1239; }
+html[data-theme="dark"] .border-purple-200 { border-color: #6b21a8; }
+html[data-theme="dark"] .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+html[data-theme="dark"] .divide-slate-200 > :not([hidden]) ~ :not([hidden]) { border-color: #1f2937; }
+
+/* Chữ đủ độ tương phản */
+html[data-theme="dark"] .text-slate-900,
+html[data-theme="dark"] .text-slate-800 { color: #f1f5f9; }
+html[data-theme="dark"] .text-slate-700,
+html[data-theme="dark"] .text-slate-600 { color: #cbd5e1; }
+html[data-theme="dark"] .text-slate-500,
+html[data-theme="dark"] .text-slate-400 { color: #94a3b8; }
+html[data-theme="dark"] .text-brand-700,
+html[data-theme="dark"] .text-brand-800,
+html[data-theme="dark"] .text-brand-900,
+html[data-theme="dark"] .text-teal-700,
+html[data-theme="dark"] .text-teal-800,
+html[data-theme="dark"] .text-teal-900 { color: #5eead4; }
+html[data-theme="dark"] .text-emerald-700,
+html[data-theme="dark"] .text-emerald-800,
+html[data-theme="dark"] .text-emerald-900 { color: #6ee7b7; }
+html[data-theme="dark"] .text-blue-700,
+html[data-theme="dark"] .text-blue-800,
+html[data-theme="dark"] .text-sky-700,
+html[data-theme="dark"] .text-sky-800,
+html[data-theme="dark"] .text-sky-900 { color: #93c5fd; }
+html[data-theme="dark"] .text-indigo-700,
+html[data-theme="dark"] .text-indigo-800,
+html[data-theme="dark"] .text-indigo-900,
+html[data-theme="dark"] .text-purple-700 { color: #c4b5fd; }
+html[data-theme="dark"] .text-amber-700,
+html[data-theme="dark"] .text-amber-800,
+html[data-theme="dark"] .text-amber-900 { color: #fcd34d; }
+html[data-theme="dark"] .text-rose-600,
+html[data-theme="dark"] .text-rose-700,
+html[data-theme="dark"] .text-rose-800,
+html[data-theme="dark"] .text-rose-900 { color: #fda4af; }
+
+/* Ô nhập, select, textarea */
+html[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  background-color: #0f172a;
+  color: #f1f5f9;
+  border-color: #475569;
+}
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder {
+  color: #94a3b8;
+}
+
+/* Bảng dữ liệu */
+html[data-theme="dark"] table thead,
+html[data-theme="dark"] table th {
+  background-color: #1e293b;
+  color: #e2e8f0;
+  border-color: #334155;
+}
+html[data-theme="dark"] table td {
+  border-color: #1f2937;
+  color: #e2e8f0;
+}
+html[data-theme="dark"] tbody tr:hover {
+  background-color: #1e293b;
+}
+
+/* Bảng Aa, Menu thả xuống, Hướng dẫn, Toast */
+html[data-theme="dark"] #display-panel {
+  background-color: #111827;
+  color: #f1f5f9;
+  border-color: #334155;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+html[data-theme="dark"] #display-panel button {
+  background-color: #1e293b;
+  border-color: #475569;
+  color: #e2e8f0;
+}
+html[data-theme="dark"] #display-panel button[aria-pressed="true"] {
+  background-color: #0f766e;
+  border-color: #14b8a6;
+  color: #ffffff;
+}
+html[data-theme="dark"] #display-panel .size-badge {
+  background-color: #132a2e;
+  border-color: #115e59;
+  color: #5eead4;
+}
+html[data-theme="dark"] #input-display-size {
+  accent-color: #2dd4bf;
+}
+html[data-theme="dark"] .action-menu-panel {
+  background-color: #111827;
+  border-color: #334155;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+}
+html[data-theme="dark"] .action-menu-item {
+  color: #e2e8f0;
+}
+html[data-theme="dark"] .action-menu-item:hover {
+  background-color: #1e293b;
+}
+html[data-theme="dark"] .guide-accordion {
+  background-color: #111827;
+  border-color: #334155;
+}
+html[data-theme="dark"] .guide-accordion[open] {
+  border-color: #115e59;
+}
+html[data-theme="dark"] .guide-accordion > summary {
+  color: #f1f5f9;
+}
+html[data-theme="dark"] .guide-accordion > summary:hover {
+  background-color: #1e293b;
+}
+html[data-theme="dark"] .guide-accordion[open] > summary {
+  background-color: #132a2e;
+  border-bottom-color: #115e59;
+}
+html[data-theme="dark"] .guide-accordion-body {
+  color: #cbd5e1;
+}
+html[data-theme="dark"] .guide-accordion-body code {
+  background-color: #1e293b;
+  color: #5eead4;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+html[data-theme="dark"] #toast {
+  background-color: #1e293b;
+  color: #f8fafc;
+  border: 1px solid #475569;
+}
+html[data-theme="dark"] .modal-backdrop {
+  background-color: rgba(2, 6, 23, 0.72);
+}

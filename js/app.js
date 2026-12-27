@@ -75,8 +75,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, exportAnswerKeyTemplateTxt, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportRosterTemplateTxt, exportScoresXlsx, exportStatsXlsx, exportScoresTxt } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.34.9';
-export const APP_VERSION_LABEL = 'v2.34.9';
+export const APP_VERSION = 'v2.34.10';
+export const APP_VERSION_LABEL = 'v2.34.10';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -2333,20 +2333,19 @@ async function gradeSourceElement(sourceEl, sourceLabel = 'Phiếu chụp', spea
   const tpl = getTemplate(exam.templateId);
   const omr = options?.precomputedOmr || await processSheetImage(sourceEl, tpl);
 
-  // Camera: thiếu 4 góc thì không lưu, tránh ghi điểm sai vào bảng
+  // Không chắc 4 góc hoặc phiếu quá nhỏ thì không chấm, không lưu
   if (omr.perspectiveFallback && !(sourceEl instanceof HTMLImageElement)) {
-    showToast('Chưa nhận diện đủ 4 góc định vị. Hãy đưa phiếu trả lời vào gọn trong khung hình rồi chụp lại.');
+    showToast(omr.rejectReason || 'Chụp lại: thẳng hơn / gần hơn');
     return null;
   }
 
-  // Nếu ảnh tải lên không tự tìm đủ 4 dấu góc -> mở ngay chế độ kéo 4 điểm thủ công (với ảnh đơn)
   if (omr.perspectiveFallback && !promptManualOnMiss) {
-    showToast(`${sourceLabel}: chưa nhận diện đủ 4 góc định vị nên chưa chấm. Hãy tải riêng ảnh này để căn 4 góc thủ công.`);
+    showToast(`${sourceLabel}: ${omr.rejectReason || 'Chụp lại: thẳng hơn / gần hơn'}`);
     return null;
   }
   if (omr.perspectiveFallback && sourceEl instanceof HTMLImageElement) {
     openManualCropModal(sourceEl, sourceLabel, null);
-    showToast('Chưa tự nhận diện đủ 4 góc — hãy kéo 4 nút tròn vào đúng 4 ô vuông đen trên phiếu trả lời.');
+    showToast(omr.rejectReason || 'Chụp lại: thẳng hơn / gần hơn');
     return null;
   }
 
@@ -2813,7 +2812,7 @@ async function snapAndGradeFromCamera() {
 
     let chosenOmr = await processSheetImage(video, tpl);
     if (chosenOmr.perspectiveFallback) {
-      showToast('Chưa nhận diện đủ 4 góc định vị. Hãy đưa phiếu trả lời vào gọn trong khung hình rồi chụp lại.');
+      showToast(chosenOmr.rejectReason || 'Chụp lại: thẳng hơn / gần hơn');
       return;
     }
 
@@ -5399,15 +5398,53 @@ function initDisplaySettings() {
   const panel = document.getElementById('display-panel');
   const opener = document.getElementById('btn-display-settings');
   if (!panel || !opener) return;
-  const prefs = { size: '100', font: 'default' };
-  try { Object.assign(prefs, JSON.parse(localStorage.getItem(DISPLAY_KEY) || '{}')); } catch { /* dùng mặc định */ }
+  const sizeInput = document.getElementById('input-display-size');
+  const sizeValueEl = document.getElementById('display-size-value');
+  const sizeResetBtn = document.getElementById('btn-display-size-reset');
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  const darkMql = window.matchMedia?.('(prefers-color-scheme: dark)');
+
+  const prefs = { size: '100', font: 'default', theme: 'system' };
+  try {
+    const saved = JSON.parse(localStorage.getItem(DISPLAY_KEY) || '{}');
+    if (saved && typeof saved === 'object') {
+      if (saved.size != null && Number.isFinite(Number(saved.size))) {
+        const clamped = Math.max(90, Math.min(125, Number(saved.size)));
+        prefs.size = String(clamped);
+      }
+      if (saved.font) prefs.font = saved.font;
+      if (saved.theme === 'light' || saved.theme === 'dark' || saved.theme === 'system') {
+        prefs.theme = saved.theme;
+      }
+    }
+  } catch { /* dùng mặc định */ }
+
+  const savePrefs = () => {
+    try { localStorage.setItem(DISPLAY_KEY, JSON.stringify(prefs)); } catch { /* đầy bộ nhớ: chỉ áp dụng lần này */ }
+  };
+
+  const resolveTheme = () => {
+    if (prefs.theme === 'dark') return 'dark';
+    if (prefs.theme === 'light') return 'light';
+    return darkMql?.matches ? 'dark' : 'light';
+  };
 
   const apply = () => {
-    document.documentElement.style.fontSize = `${Number(prefs.size) || 100}%`;
+    const numSize = Math.max(90, Math.min(125, Number(prefs.size) || 100));
+    document.documentElement.style.fontSize = `${numSize}%`;
     document.documentElement.dataset.font = prefs.font;
-    panel.querySelectorAll('[data-size]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === prefs.size)));
+    const resolvedTheme = resolveTheme();
+    document.documentElement.dataset.theme = resolvedTheme;
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute('content', resolvedTheme === 'dark' ? '#0f172a' : '#0f766e');
+    }
+    if (sizeInput) sizeInput.value = String(Math.round(numSize / 5) * 5);
+    if (sizeValueEl) sizeValueEl.textContent = `${Number.isInteger(numSize) ? numSize : numSize}%`;
+    if (sizeResetBtn) sizeResetBtn.disabled = numSize === 100;
+    panel.querySelectorAll('[data-themechoice]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themechoice === prefs.theme)));
     panel.querySelectorAll('[data-fontchoice]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.fontchoice === prefs.font)));
   };
+
   const toggle = (open) => {
     panel.hidden = !open;
     opener.setAttribute('aria-expanded', String(open));
@@ -5417,11 +5454,36 @@ function initDisplaySettings() {
   panel.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if (!btn) return;
-    if (btn.dataset.size) prefs.size = btn.dataset.size;
+    if (btn.id === 'btn-display-size-reset') {
+      prefs.size = '100';
+      apply();
+      savePrefs();
+      return;
+    }
+    if (btn.dataset.themechoice) prefs.theme = btn.dataset.themechoice;
     if (btn.dataset.fontchoice) prefs.font = btn.dataset.fontchoice;
     apply();
-    try { localStorage.setItem(DISPLAY_KEY, JSON.stringify(prefs)); } catch { /* đầy bộ nhớ: chỉ áp dụng lần này */ }
+    savePrefs();
   });
+
+  if (sizeInput) {
+    const onSlider = () => {
+      prefs.size = String(Math.max(90, Math.min(125, Number(sizeInput.value) || 100)));
+      apply();
+      savePrefs();
+    };
+    sizeInput.addEventListener('input', onSlider);
+    sizeInput.addEventListener('change', onSlider);
+  }
+
+  if (darkMql) {
+    const onSchemeChange = () => {
+      if (prefs.theme === 'system') apply();
+    };
+    if (darkMql.addEventListener) darkMql.addEventListener('change', onSchemeChange);
+    else if (darkMql.addListener) darkMql.addListener(onSchemeChange);
+  }
+
   document.addEventListener('click', (e) => {
     if (!panel.hidden && !panel.contains(e.target) && !opener.contains(e.target)) toggle(false);
   });
