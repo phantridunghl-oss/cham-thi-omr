@@ -75,8 +75,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, exportAnswerKeyTemplateTxt, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportRosterTemplateTxt, exportScoresXlsx, exportStatsXlsx, exportScoresTxt } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.34.10';
-export const APP_VERSION_LABEL = 'v2.34.10';
+export const APP_VERSION = 'v2.34.11';
+export const APP_VERSION_LABEL = 'v2.34.11';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -2007,22 +2007,21 @@ function findStudentInfo(exam, sbd, preferredClass = '') {
   const prefCls = String(preferredClass || '').trim();
   if (!clean) return { name: 'Chưa rõ tên', className: prefCls };
   const roster = exam.roster || [];
-  const stripped = clean.replace(/^0+/, '');
+  const pool = prefCls
+    ? roster.filter((st) => normClassKey(st.className) === normClassKey(prefCls))
+    : roster;
 
-  if (prefCls) {
-    const prefKey = normClassKey(prefCls);
-    const sameClass = roster.filter((st) => normClassKey(st.className) === prefKey);
-    const exactCls = sameClass.find((st) => st.sbd === clean);
-    if (exactCls) return { name: exactCls.name, className: exactCls.className || prefCls };
-    const looseCls = sameClass.find((st) => st.sbd.replace(/^0+/, '') === stripped);
-    if (looseCls) return { name: looseCls.name, className: looseCls.className || prefCls };
-    return { name: 'Ngoài danh sách lớp', className: prefCls };
+  const exact = pool.find((st) => String(st.sbd || '').trim() === clean);
+  if (exact) return { name: exact.name, className: exact.className || prefCls };
+
+  const targetNorm = normSbd(clean);
+  const looseMatches = targetNorm
+    ? pool.filter((st) => normSbd(st.sbd) === targetNorm)
+    : [];
+  if (looseMatches.length === 1) {
+    return { name: looseMatches[0].name, className: looseMatches[0].className || prefCls };
   }
-
-  const exact = roster.find((st) => st.sbd === clean);
-  if (exact) return { name: exact.name, className: exact.className || '' };
-  const loose = roster.find((st) => st.sbd.replace(/^0+/, '') === stripped);
-  return loose ? { name: loose.name, className: loose.className || '' } : { name: 'Ngoài danh sách lớp', className: '' };
+  return { name: 'Ngoài danh sách', className: prefCls };
 }
 
 function recomputeRecord(exam, record) {
@@ -2062,9 +2061,12 @@ function recomputeRecord(exam, record) {
     smartWarnings.push(`Sai mã đề: Mã đề "${record.examCode || 'trống'}" chưa có đáp án trong kỳ thi này — hãy sửa lại mã đề hoặc bổ sung đáp án.`);
   }
   const recClsKey = normClassKey(record.className);
-  const dupCount = (exam.results || []).filter(
-    (r) => r.id !== record.id && r.sbd && normSbd(r.sbd) === normSbd(record.sbd) && normClassKey(r.className) === recClsKey
-  ).length;
+  const recNormSbd = normSbd(record.sbd);
+  const dupCount = recNormSbd
+    ? (exam.results || []).filter(
+        (r) => r.id !== record.id && normSbd(r.sbd) === recNormSbd && normClassKey(r.className) === recClsKey
+      ).length
+    : 0;
   if (dupCount > 0) {
     const clsNote = record.className ? ` trong lớp ${record.className}` : '';
     smartWarnings.push(`Trùng số báo danh: SBD "${record.sbd}" đã xuất hiện${clsNote} — hãy kiểm tra, xóa bản thừa hoặc đổi lớp nếu quét nhầm.`);
@@ -3080,7 +3082,7 @@ async function openResultInViewer(resultId) {
   if (editClsEl) editClsEl.value = record.className || '';
   const editNameEl = document.getElementById('viewer-edit-name');
   if (editNameEl) {
-    const autoBlankNames = ['Chưa rõ tên', 'Ngoài danh sách lớp'];
+    const autoBlankNames = ['Chưa rõ tên', 'Ngoài danh sách', 'Ngoài danh sách lớp'];
     editNameEl.value = record.manualStudentName || (!autoBlankNames.includes(record.studentName) ? (record.studentName || '') : '');
   }
   updateViewerNameDatalist(exam, record.className || '');
@@ -4781,27 +4783,40 @@ function bindEvents() {
     renderScoresDashboard();
   });
 
-  const handleManualHeaderEdit = async () => {
+  const handleManualHeaderEdit = async (e) => {
     const exam = getActiveExam();
     if (!exam || !activeResultId) return;
     const record = (exam.results || []).find((r) => r.id === activeResultId);
     if (!record) return;
-    record.sbd = document.getElementById('viewer-edit-sbd').value.trim();
+    const sourceId = e?.target?.id || '';
+    const prevSbd = String(record.sbd || '').trim();
+    const prevCls = String(record.className || '').trim();
+    const nextSbd = document.getElementById('viewer-edit-sbd').value.trim();
+    const nextCls = (document.getElementById('viewer-edit-class')?.value || '').trim();
+    record.sbd = nextSbd;
     record.examCode = document.getElementById('viewer-edit-code').value.trim();
-    const newCls = (document.getElementById('viewer-edit-class')?.value || '').trim();
-    record.className = newCls;
-    if (newCls) {
+    record.className = nextCls;
+    if (nextCls) {
       exam.classes = exam.classes || [];
-      if (!exam.classes.some((c) => normClassKey(c) === normClassKey(newCls))) {
-        exam.classes.push(newCls);
+      if (!exam.classes.some((c) => normClassKey(c) === normClassKey(nextCls))) {
+        exam.classes.push(nextCls);
       }
     }
-    const newName = (document.getElementById('viewer-edit-name')?.value || '').trim();
-    const autoInfo = findStudentInfo(exam, record.sbd, record.className);
-    if (newName && newName !== autoInfo.name) {
-      record.manualStudentName = newName;
-    } else if (!newName) {
+    const sbdOrClassChanged = sourceId === 'viewer-edit-sbd' || sourceId === 'viewer-edit-class' || nextSbd !== prevSbd || nextCls !== prevCls;
+    if (sbdOrClassChanged) {
       delete record.manualStudentName;
+      if (Array.isArray(record.confirmedWarnings)) {
+        record.confirmedWarnings = record.confirmedWarnings.filter((w) => !w.startsWith('Trùng số báo danh:'));
+      }
+    } else if (sourceId === 'viewer-edit-name') {
+      const newName = (document.getElementById('viewer-edit-name')?.value || '').trim();
+      const autoInfo = findStudentInfo(exam, record.sbd, record.className);
+      const autoBlankNames = ['Chưa rõ tên', 'Ngoài danh sách', 'Ngoài danh sách lớp'];
+      if (newName && newName !== autoInfo.name && !autoBlankNames.includes(newName)) {
+        record.manualStudentName = newName;
+      } else {
+        delete record.manualStudentName;
+      }
     }
     const rawEssayStr = (document.getElementById('viewer-edit-essay')?.value || '').trim().replace(',', '.');
     if (rawEssayStr === '') {
@@ -4818,7 +4833,14 @@ function bindEvents() {
     renderScoresDashboard();
     await openResultInViewer(record.id);
   };
-  document.getElementById('viewer-edit-sbd')?.addEventListener('change', handleManualHeaderEdit);
+  const sbdEditInput = document.getElementById('viewer-edit-sbd');
+  sbdEditInput?.addEventListener('change', handleManualHeaderEdit);
+  sbdEditInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleManualHeaderEdit(e);
+    }
+  });
   document.getElementById('viewer-edit-code')?.addEventListener('change', handleManualHeaderEdit);
   document.getElementById('viewer-edit-class')?.addEventListener('change', handleManualHeaderEdit);
   document.getElementById('viewer-edit-name')?.addEventListener('change', handleManualHeaderEdit);

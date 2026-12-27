@@ -1,4 +1,4 @@
-# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.34.10
+# Chấm Thi Trắc Nghiệm OMR (PWA Ngoại Tuyến) — v2.34.11
 
 Ứng dụng web tiến bộ (PWA) chấm phiếu trả lời trắc nghiệm **thuần JavaScript + HTML5 Canvas 2D**, hoạt động **100% ngoại tuyến** trên điện thoại và máy tính, không cần máy chủ, dữ liệu lưu riêng tư ngay trên thiết bị.
 
@@ -65,12 +65,13 @@ Bấm **Tải mẫu Excel (.xlsx)**, **Tải mẫu Word (.docx)** hoặc **Mẫu
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\day-len-git-v2_30_1.ps1"
 ```
-3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.34.10` mới nhất (dữ liệu đã chấm không bị mất).
+3. Mở ứng dụng trên điện thoại/máy tính, bấm vào nhãn phiên bản (VD: `v2.16.0`) trên thanh tiêu đề để xóa bộ nhớ đệm cũ và nạp bản `v2.34.11` mới nhất (dữ liệu đã chấm không bị mất).
 
 ---
 
 ## Lịch sử phiên bản gần đây
 
+- **v2.34.11:** Sửa tay SBD ở màn hình kết quả (khi rời ô hoặc nhấn Enter) sẽ tra lại ngay tên học sinh theo đúng lớp (khớp lỏng `1`/`01`/`000001` trừ khi danh sách có nhiều SBD trùng chuẩn hóa thì chỉ khớp chính xác, không thấy thì hiện `Ngoài danh sách`), cập nhật đồng bộ khung Tổng điểm, bảng điểm, phiếu xuất PDF/ZIP, cảnh báo trùng SBD và lưu lại.
 - **v2.34.10:** Thêm tùy biến giao diện trong bảng `Aa` (Sáng / Tối / Theo máy mặc định, không nháy sáng, tự đổi `theme-color`, giữ nguyên màu ảnh phiếu & file xuất), đổi chọn cỡ chữ sang thanh kéo 90%–125% bước 5% kèm nút Mặc định, thêm hiệu ứng nhẹ 150–250ms (tắt khi bật giảm chuyển động); cải thiện nhận diện 4 góc chịu xoay đến 45° và chặn phiếu méo/quá nhỏ.
 - **v2.34.9:** Chống báo nhầm tô đúp Phần III khi có bóng (`minFillRatio: 0.14`); bỏ cảnh báo cột trống ở cuối SBD/Mã đề (chỉ cảnh báo cột trống kẹp giữa hai cột đã tô); chuẩn hóa thứ tự đọc điểm (`SBD` → `câu sai` → `điểm từng phần` → `tổng điểm`); quét camera tự bật flash chụp lại 1 lần khi phát hiện ô tô đúp/mờ hoặc lỗi SBD/Mã đề rồi giữ bản ít lỗi hơn và trả flash về trạng thái cũ.
 - **v2.34.7:** Cập nhật khung điểm trên phiếu trả bài xuất PDF/ZIP: thêm dòng đầu `Môn <môn> • <tên kỳ thi>`, bỏ chữ *Ngoài danh sách lớp / Chưa khớp tên* (chỉ hiện `Lớp ...` hoặc ẩn nếu không có lớp), tăng chiều cao khung 4 dòng và tự co chữ dài để không đè ô Tổng điểm.
