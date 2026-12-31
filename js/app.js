@@ -75,8 +75,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, exportAnswerKeyTemplateTxt, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportRosterTemplateTxt, exportScoresXlsx, exportStatsXlsx, exportScoresTxt } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.34.11';
-export const APP_VERSION_LABEL = 'v2.34.11';
+export const APP_VERSION = 'v2.34.12';
+export const APP_VERSION_LABEL = 'v2.34.12';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -2774,27 +2774,63 @@ function runCameraDetectionLoop(ts = 0) {
   cameraLoopRaf = requestAnimationFrame(runCameraDetectionLoop);
 }
 
+function getScoredPartLimits(exam) {
+  const tpl = exam ? getTemplate(exam.templateId) : null;
+  const lim = tpl?.defaultLimits || { part1: 40, part2: 0, part3: 0 };
+  const cfg = exam?.scoringConfig || {};
+  const p1Pts = cfg.part1?.pointsPerQuestion;
+  const p1 = (p1Pts == null || Number(p1Pts) > 0) ? (cfg.part1?.activeCount ?? lim.part1 ?? 0) : 0;
+  const p2Prog = cfg.part2?.progressivePoints;
+  const p2HasPts = !p2Prog || Object.values(p2Prog).some((v) => Number(v) > 0);
+  const p2 = p2HasPts ? (cfg.part2?.activeCount ?? lim.part2 ?? 0) : 0;
+  const p3Pts = cfg.part3?.pointsPerQuestion;
+  const p3 = (p3Pts == null || Number(p3Pts) > 0) ? (cfg.part3?.activeCount ?? lim.part3 ?? 0) : 0;
+  return { p1, p2, p3 };
+}
+
+function countScoredDoubleFlags(omr, exam) {
+  const { p1, p2, p3 } = getScoredPartLimits(exam);
+  let count = 0;
+  for (const k of Object.keys(omr.doubleFlags?.part1 || {})) {
+    const q = Number(k);
+    if (q >= 1 && q <= p1) count++;
+  }
+  for (const k of Object.keys(omr.doubleFlags?.part2 || {})) {
+    const q = parseInt(k, 10);
+    if (q >= 1 && q <= p2) count++;
+  }
+  for (const k of Object.keys(omr.doubleFlags?.part3 || {})) {
+    const q = Number(k);
+    if (q >= 1 && q <= p3) count++;
+  }
+  return count;
+}
+
+function isScoredQuestionIssue(msg, limits) {
+  const m1 = /^P\.I\s+Câu\s+(\d+)/.exec(msg);
+  if (m1) return Number(m1[1]) >= 1 && Number(m1[1]) <= limits.p1;
+  const m2 = /^P\.II\s+Câu\s+(\d+)/.exec(msg);
+  if (m2) return Number(m2[1]) >= 1 && Number(m2[1]) <= limits.p2;
+  const m3 = /^P\.III\s+Câu\s+(\d+)/.exec(msg);
+  if (m3) return Number(m3[1]) >= 1 && Number(m3[1]) <= limits.p3;
+  return true;
+}
+
 function countOmrIssues(omr, exam) {
   if (!omr) return 999;
   const fixedCode = getGradingCode(exam);
-  const doubleCount =
-    Object.keys(omr.doubleFlags?.part1 || {}).length +
-    Object.keys(omr.doubleFlags?.part2 || {}).length +
-    Object.keys(omr.doubleFlags?.part3 || {}).length;
+  const limits = getScoredPartLimits(exam);
+  const doubleCount = countScoredDoubleFlags(omr, exam);
   const sbdBad = !String(omr.sbd || '').trim() || (omr.issues || []).some((m) => m.startsWith('SBD '));
   const codeBad = !fixedCode && (!String(omr.examCode || '').trim() || (omr.issues || []).some((m) => m.startsWith('Mã đề ')));
-  const extraIssues = (omr.issues || []).filter((m) => !(fixedCode && m.startsWith('Mã đề '))).length;
+  const extraIssues = (omr.issues || []).filter((m) => !(fixedCode && m.startsWith('Mã đề ')) && isScoredQuestionIssue(m, limits)).length;
   return doubleCount + (sbdBad ? 1 : 0) + (codeBad ? 1 : 0) + extraIssues;
 }
 
 function needsFlashRetry(omr, exam) {
   if (!omr || omr.perspectiveFallback) return false;
   const fixedCode = getGradingCode(exam);
-  const hasDouble =
-    (omr.doubleBubbleIds?.length || 0) > 0 ||
-    Object.keys(omr.doubleFlags?.part1 || {}).length > 0 ||
-    Object.keys(omr.doubleFlags?.part2 || {}).length > 0 ||
-    Object.keys(omr.doubleFlags?.part3 || {}).length > 0;
+  const hasDouble = countScoredDoubleFlags(omr, exam) > 0;
   const sbdBad = !String(omr.sbd || '').trim() || (omr.issues || []).some((m) => m.startsWith('SBD '));
   const codeBad = !fixedCode && (!String(omr.examCode || '').trim() || (omr.issues || []).some((m) => m.startsWith('Mã đề ')));
   return hasDouble || sbdBad || codeBad;

@@ -353,10 +353,12 @@ function matchCornersToTemplate(imageData, bubbles) {
 /** Phiếu khớp mẫu có sẵn khác hơn hẳn mẫu đang chọn thì báo, tránh chấm sai cả xấp. */
 function findBetterTemplate(best, template) {
   const builtIn = ['bgd_3_phan', 'thpt_2025_3_phan', 'qm_2025_a4'];
-  if (!builtIn.includes(template.id)) return null;
+  if (!builtIn.includes(template.id) || best.score > 0.92) return null;
   const { canvas } = best;
-  const data = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
-  const bin = adaptiveThresholdBinary(rgbaToGray(data.data, canvas.width, canvas.height), canvas.width, canvas.height, 20, 0.85, 14, 175);
+  const bin = best.bin || (() => {
+    const data = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
+    return adaptiveThresholdBinary(rgbaToGray(data.data, canvas.width, canvas.height), canvas.width, canvas.height, 20, 0.85, 14, 175);
+  })();
   let bestOther = null;
   for (const otherId of builtIn) {
     if (otherId === template.id) continue;
@@ -853,6 +855,10 @@ export function solveHomography(srcPts, dstPts) {
   ]);
 }
 
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x11223344]).buffer)[0] === 0x44;
+const RING_COS = Float32Array.from({ length: 16 }, (_, i) => Math.cos((i * Math.PI) / 8));
+const RING_SIN = Float32Array.from({ length: 16 }, (_, i) => Math.sin((i * Math.PI) / 8));
+
 function warpPerspectiveCanvas(srcImageData, srcCorners, dstW = WARPED_WIDTH, dstH = WARPED_HEIGHT) {
   const dstCorners = [
     { x: 0, y: 0 },
@@ -883,6 +889,7 @@ function warpPerspectiveCanvas(srcImageData, srcCorners, dstW = WARPED_WIDTH, ds
   const src = srcImageData.data;
   const sw = srcImageData.width;
   const sh = srcImageData.height;
+  const rowStride = sw << 2;
   const maxSx = sw - 2;
   const maxSy = sh - 2;
 
@@ -890,50 +897,115 @@ function warpPerspectiveCanvas(srcImageData, srcCorners, dstW = WARPED_WIDTH, ds
   const h3 = H[3], h4 = H[4], h5 = H[5];
   const h6 = H[6], h7 = H[7], h8 = H[8];
 
-  for (let y = 0; y < dstH; y++) {
-    let nx = h1 * y + h2;
-    let ny = h4 * y + h5;
-    let nw = h7 * y + h8;
-    let dIdx = y * dstW * 4;
+  let nxRow = h2;
+  let nyRow = h5;
+  let nwRow = h8;
 
-    for (let x = 0; x < dstW; x++, dIdx += 4) {
-      const invW = 1 / nw;
-      const sx = nx * invW;
-      const sy = ny * invW;
+  if (IS_LITTLE_ENDIAN) {
+    const dst32 = new Uint32Array(dst.buffer);
+    const white32 = -1;
+    for (let y = 0, di = 0; y < dstH; y++) {
+      let nx = nxRow;
+      let ny = nyRow;
+      let nw = nwRow;
+      nxRow += h1;
+      nyRow += h4;
+      nwRow += h7;
 
-      nx += h0;
-      ny += h3;
-      nw += h6;
+      for (let x = 0; x < dstW; x++, di++) {
+        const invW = 1 / nw;
+        const sx = nx * invW;
+        const sy = ny * invW;
+        nx += h0;
+        ny += h3;
+        nw += h6;
 
-      if (sx < 0 || sy < 0 || sx > maxSx || sy > maxSy) {
-        dst[dIdx] = 255;
-        dst[dIdx + 1] = 255;
-        dst[dIdx + 2] = 255;
-        dst[dIdx + 3] = 255;
-        continue;
+        if (sx < 0 || sy < 0 || sx > maxSx || sy > maxSy) {
+          dst32[di] = white32;
+          continue;
+        }
+
+        const x0 = sx | 0;
+        const y0 = sy | 0;
+        const fx = sx - x0;
+        const fy = sy - y0;
+
+        const p00 = y0 * rowStride + (x0 << 2);
+        const p01 = p00 + rowStride;
+
+        const r00 = src[p00];
+        const r0 = r00 + (src[p00 + 4] - r00) * fx;
+        const r01 = src[p01];
+        const r1 = r01 + (src[p01 + 4] - r01) * fx;
+        const r = (r0 + (r1 - r0) * fy) | 0;
+
+        const g00 = src[p00 + 1];
+        const g0 = g00 + (src[p00 + 5] - g00) * fx;
+        const g01 = src[p01 + 1];
+        const g1 = g01 + (src[p01 + 5] - g01) * fx;
+        const g = (g0 + (g1 - g0) * fy) | 0;
+
+        const b00 = src[p00 + 2];
+        const b0 = b00 + (src[p00 + 6] - b00) * fx;
+        const b01 = src[p01 + 2];
+        const b1 = b01 + (src[p01 + 6] - b01) * fx;
+        const b = (b0 + (b1 - b0) * fy) | 0;
+
+        dst32[di] = -16777216 | (b << 16) | (g << 8) | r;
       }
+    }
+  } else {
+    for (let y = 0, dIdx = 0; y < dstH; y++) {
+      let nx = nxRow;
+      let ny = nyRow;
+      let nw = nwRow;
+      nxRow += h1;
+      nyRow += h4;
+      nwRow += h7;
 
-      const x0 = sx | 0;
-      const y0 = sy | 0;
-      const fx = sx - x0;
-      const fy = sy - y0;
-      const fx1 = 1 - fx;
-      const fy1 = 1 - fy;
+      for (let x = 0; x < dstW; x++, dIdx += 4) {
+        const invW = 1 / nw;
+        const sx = nx * invW;
+        const sy = ny * invW;
+        nx += h0;
+        ny += h3;
+        nw += h6;
 
-      const w00 = fx1 * fy1;
-      const w10 = fx * fy1;
-      const w01 = fx1 * fy;
-      const w11 = fx * fy;
+        if (sx < 0 || sy < 0 || sx > maxSx || sy > maxSy) {
+          dst[dIdx] = 255;
+          dst[dIdx + 1] = 255;
+          dst[dIdx + 2] = 255;
+          dst[dIdx + 3] = 255;
+          continue;
+        }
 
-      const p00 = (y0 * sw + x0) * 4;
-      const p10 = p00 + 4;
-      const p01 = p00 + sw * 4;
-      const p11 = p01 + 4;
+        const x0 = sx | 0;
+        const y0 = sy | 0;
+        const fx = sx - x0;
+        const fy = sy - y0;
 
-      dst[dIdx]     = (src[p00]     * w00 + src[p10]     * w10 + src[p01]     * w01 + src[p11]     * w11) | 0;
-      dst[dIdx + 1] = (src[p00 + 1] * w00 + src[p10 + 1] * w10 + src[p01 + 1] * w01 + src[p11 + 1] * w11) | 0;
-      dst[dIdx + 2] = (src[p00 + 2] * w00 + src[p10 + 2] * w10 + src[p01 + 2] * w01 + src[p11 + 2] * w11) | 0;
-      dst[dIdx + 3] = 255;
+        const p00 = y0 * rowStride + (x0 << 2);
+        const p01 = p00 + rowStride;
+
+        const r00 = src[p00];
+        const r0 = r00 + (src[p00 + 4] - r00) * fx;
+        const r01 = src[p01];
+        const r1 = r01 + (src[p01 + 4] - r01) * fx;
+        dst[dIdx] = (r0 + (r1 - r0) * fy) | 0;
+
+        const g00 = src[p00 + 1];
+        const g0 = g00 + (src[p00 + 5] - g00) * fx;
+        const g01 = src[p01 + 1];
+        const g1 = g01 + (src[p01 + 5] - g01) * fx;
+        dst[dIdx + 1] = (g0 + (g1 - g0) * fy) | 0;
+
+        const b00 = src[p00 + 2];
+        const b0 = b00 + (src[p00 + 6] - b00) * fx;
+        const b01 = src[p01 + 2];
+        const b1 = b01 + (src[p01 + 6] - b01) * fx;
+        dst[dIdx + 2] = (b0 + (b1 - b0) * fy) | 0;
+        dst[dIdx + 3] = 255;
+      }
     }
   }
 
@@ -990,6 +1062,29 @@ function ringMatchScore(bin, w, h, bubbles, flip, tol = 2) {
 }
 
 /** Dịch từng khối ô tròn (±15px) cho khớp viền in thật, bù giấy cong và méo ống kính. */
+const RING_OFFSETS = new Int8Array([-1, 0, 1, -2, 2]);
+const COARSE_GRID_CACHE = new Map();
+function getCoarseShifts(reach, step = 3) {
+  const key = `${reach}_${step}`;
+  let arr = COARSE_GRID_CACHE.get(key);
+  if (arr) return arr;
+  const pts = [];
+  for (let dy = -reach; dy <= reach; dy += step) {
+    for (let dx = -reach; dx <= reach; dx += step) {
+      if (dx === 0 && dy === 0) continue;
+      pts.push([dx, dy, dx * dx + dy * dy]);
+    }
+  }
+  pts.sort((a, b) => a[2] - b[2]);
+  arr = new Int16Array(pts.length * 2);
+  for (let i = 0; i < pts.length; i++) {
+    arr[i * 2] = pts[i][0];
+    arr[i * 2 + 1] = pts[i][1];
+  }
+  COARSE_GRID_CACHE.set(key, arr);
+  return arr;
+}
+
 function snapBlocks(bin, w, h, bubbles, flip = false) {
   const blocks = new Map();
   for (const b of bubbles) {
@@ -1003,74 +1098,135 @@ function snapBlocks(bin, w, h, bubbles, flip = false) {
   const snapped = [];
   let total = 0;
   for (const list of blocks.values()) {
-    // Tính sẵn các điểm trên viền một lần, khi dò chỉ cần cộng độ lệch nguyên (nhanh hơn nhiều lần)
+    // Tính sẵn các điểm trên viền một lần (áp dụng flip sẵn), dùng mảng định kiểu
     const rays = list.length * 16;
-    const xs = new Int32Array(rays * 5);
-    const ys = new Int32Array(rays * 5);
-    let n = 0;
-    for (const b of list) {
+    const n = rays * 5;
+    const xs = new Int32Array(n);
+    const ys = new Int32Array(n);
+    const reach = list[0].section.startsWith('part') ? 15 : 10;
+    const maxShift = reach + 2;
+    let minX = w, maxX = -1, minY = h, maxY = -1;
+    let ptr = 0;
+    for (let bi = 0; bi < list.length; bi++) {
+      const b = list[bi];
+      const cx = b.x * w;
+      const cy = b.y * h;
+      const br = b.r * w;
       for (let i = 0; i < 16; i++) {
-        const a = (i * Math.PI) / 8;
-        for (const d of [-1, 0, 1, -2, 2]) {
-          xs[n] = Math.round(b.x * w + (b.r * w + d) * Math.cos(a));
-          ys[n] = Math.round(b.y * h + (b.r * w + d) * Math.sin(a));
-          n++;
+        const ca = RING_COS[i];
+        const sa = RING_SIN[i];
+        for (let m = 0; m < 5; m++) {
+          const r = br + RING_OFFSETS[m];
+          let px = Math.round(cx + r * ca);
+          let py = Math.round(cy + r * sa);
+          if (flip) { px = w - 1 - px; py = h - 1 - py; }
+          xs[ptr] = px;
+          ys[ptr] = py;
+          if (px < minX) minX = px;
+          if (px > maxX) maxX = px;
+          if (py < minY) minY = py;
+          if (py > maxY) maxY = py;
+          ptr++;
         }
       }
     }
-    const evalShift = (dx, dy) => {
+
+    const allInside = minX >= maxShift && maxX < w - maxShift && minY >= maxShift && maxY < h - maxShift;
+    let baseIdx = null;
+    if (allInside) {
+      baseIdx = new Int32Array(n);
+      for (let k = 0; k < n; k++) baseIdx[k] = ys[k] * w + xs[k];
+    }
+
+    const invRays = 1 / rays;
+    const evalShift = (dx, dy, minRank) => {
+      const penalty = 0.001 * Math.hypot(dx, dy);
+      const minNeeded = (minRank + penalty) * rays;
+      const sdx = flip ? -dx : dx;
+      const sdy = flip ? -dy : dy;
       let hit1 = 0;
       let hit2 = 0;
-      for (let k = 0; k < n; k += 5) {
-        for (let m = 0; m < 5; m++) {
-          let x = xs[k + m] + dx;
-          let y = ys[k + m] + dy;
-          if (flip) { x = w - 1 - x; y = h - 1 - y; }
-          if (x >= 0 && x < w && y >= 0 && y < h && bin[y * w + x]) {
+      let rem = rays;
+
+      if (allInside) {
+        const off = sdy * w + sdx;
+        for (let k = 0; k < n; k += 5) {
+          if (bin[baseIdx[k] + off] || bin[baseIdx[k + 1] + off] || bin[baseIdx[k + 2] + off]) {
+            hit1++;
             hit2++;
-            if (m < 3) hit1++;
-            break;
+          } else if (bin[baseIdx[k + 3] + off] || bin[baseIdx[k + 4] + off]) {
+            hit2++;
           }
+          rem--;
+          if (hit1 + hit2 + (rem << 1) <= minNeeded) return null;
+        }
+      } else {
+        for (let k = 0; k < n; k += 5) {
+          for (let m = 0; m < 5; m++) {
+            const x = xs[k + m] + sdx;
+            const y = ys[k + m] + sdy;
+            if (x >= 0 && x < w && y >= 0 && y < h && bin[y * w + x]) {
+              hit2++;
+              if (m < 3) hit1++;
+              break;
+            }
+          }
+          rem--;
+          if (hit1 + hit2 + (rem << 1) <= minNeeded) return null;
         }
       }
-      const rank = (hit1 + hit2) / rays - 0.001 * Math.hypot(dx, dy);
-      return { rank, hit2, dx, dy };
+      const rank = (hit1 + hit2) * invRays - penalty;
+      return { rank, hit1, hit2, dx, dy };
     };
-    let best = { rank: -1, hit2: 0, dx: 0, dy: 0 };
-    const reach = list[0].section.startsWith('part') ? 15 : 10;
-    // Bước 1: dò thô bước 3px
-    for (let dy = -reach; dy <= reach; dy += 3) {
-      for (let dx = -reach; dx <= reach; dx += 3) {
-        const cur = evalShift(dx, dy);
-        if (cur.rank > best.rank) best = cur;
+
+    // Kiểm tra tâm (0, 0) trước; nếu đã khớp rất rõ thì bỏ qua lưới dò thô
+    let best = evalShift(0, 0, -1) || { rank: -1, hit1: 0, hit2: 0, dx: 0, dy: 0 };
+    const isClearMatch = (c) => c.hit1 * invRays >= 0.90 && c.hit2 * invRays >= 0.95;
+
+    // Bước 1: dò thô bước 3px từ gần ra xa, dừng sớm khi đã khớp rõ
+    if (!isClearMatch(best)) {
+      const coarse = getCoarseShifts(reach, 3);
+      for (let i = 0; i < coarse.length; i += 2) {
+        const cur = evalShift(coarse[i], coarse[i + 1], best.rank);
+        if (cur && cur.rank > best.rank) {
+          best = cur;
+          if (isClearMatch(best)) break;
+        }
       }
     }
+
     // Bước 2: tinh chỉnh mịn từng 1px quanh vị trí tốt nhất để khóa tâm ô tròn chính xác
     const baseDx = best.dx;
     const baseDy = best.dy;
     for (let dy = baseDy - 2; dy <= baseDy + 2; dy++) {
       for (let dx = baseDx - 2; dx <= baseDx + 2; dx++) {
         if (dx === baseDx && dy === baseDy) continue;
-        const cur = evalShift(dx, dy);
-        if (cur.rank > best.rank) best = cur;
+        const cur = evalShift(dx, dy, best.rank);
+        if (cur && cur.rank > best.rank) best = cur;
       }
     }
-    total += (best.hit2 / rays) * list.length;
+    total += (best.hit2 * invRays) * list.length;
     for (const b of list) snapped.push({ ...b, x: b.x + best.dx / w, y: b.y + best.dy / h });
   }
   return { bubbles: snapped, score: snapped.length ? total / snapped.length : 0 };
 }
 
-function autoOrientWarpedCanvas(warpedCanvas, template, calibrationOverride = null) {
-  const ctx = warpedCanvas.getContext('2d', { willReadFrequently: true });
-  const imgData = ctx.getImageData(0, 0, warpedCanvas.width, warpedCanvas.height);
-  const gray = rgbaToGray(imgData.data, warpedCanvas.width, warpedCanvas.height);
-  const bin = adaptiveThresholdBinary(gray, warpedCanvas.width, warpedCanvas.height, 20, 0.85, 14, 175);
+function autoOrientWarpedCanvas(warpedCanvas, template, calibrationOverride = null, precomputed = null) {
+  const bin = precomputed?.bin || (() => {
+    const ctx = warpedCanvas.getContext('2d', { willReadFrequently: true });
+    const imgData = ctx.getImageData(0, 0, warpedCanvas.width, warpedCanvas.height);
+    const gray = rgbaToGray(imgData.data, warpedCanvas.width, warpedCanvas.height);
+    return adaptiveThresholdBinary(gray, warpedCanvas.width, warpedCanvas.height, 20, 0.85, 14, 175);
+  })();
 
   // Ưu tiên so khớp vị trí ô tròn của đúng mẫu phiếu theo cả 2 chiều
-  const { bubbles } = generateBubbleCoordinates(template, calibrationOverride);
-  const upright = snapBlocks(bin, warpedCanvas.width, warpedCanvas.height, bubbles, false).score;
-  const flipped = snapBlocks(bin, warpedCanvas.width, warpedCanvas.height, bubbles, true).score;
+  let upright = precomputed?.uprightScore;
+  let flipped = precomputed?.flippedScore;
+  if (upright == null || flipped == null) {
+    const { bubbles } = generateBubbleCoordinates(template, calibrationOverride);
+    upright = snapBlocks(bin, warpedCanvas.width, warpedCanvas.height, bubbles, false).score;
+    flipped = snapBlocks(bin, warpedCanvas.width, warpedCanvas.height, bubbles, true).score;
+  }
   if (flipped > upright + 0.05) {
     return { canvas: rotateCanvas180(warpedCanvas), rotationApplied: 180 };
   }
@@ -1461,12 +1617,11 @@ export async function processSheetImage(sourceElement, template, calibrationOver
     const canvas = warpFrom(srcSet);
     const data = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
     const bin = adaptiveThresholdBinary(rgbaToGray(data.data, canvas.width, canvas.height), canvas.width, canvas.height, 20, 0.85, 14, 175);
-    const score = Math.max(
-      snapBlocks(bin, canvas.width, canvas.height, bubbles, false).score,
-      snapBlocks(bin, canvas.width, canvas.height, bubbles, true).score
-    );
+    const uprightScore = snapBlocks(bin, canvas.width, canvas.height, bubbles, false).score;
+    const flippedScore = uprightScore > 0.9 ? 0 : snapBlocks(bin, canvas.width, canvas.height, bubbles, true).score;
+    const score = Math.max(uprightScore, flippedScore);
     console.debug('khớp mẫu', score.toFixed(3));
-    if (!best || score > best.score) best = { canvas, score };
+    if (!best || score > best.score) best = { canvas, bin, uprightScore, flippedScore, score };
     if (score > 0.9) break;
   }
 
@@ -1496,7 +1651,7 @@ export async function processSheetImage(sourceElement, template, calibrationOver
   }
 
   let warpedCanvas = best.canvas;
-  const oriented = autoOrientWarpedCanvas(warpedCanvas, template, calibrationOverride);
+  const oriented = autoOrientWarpedCanvas(warpedCanvas, template, calibrationOverride, best);
   warpedCanvas = oriented.canvas;
   rotationApplied = (rotationApplied + oriented.rotationApplied) % 360;
 
