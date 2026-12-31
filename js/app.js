@@ -75,8 +75,8 @@ import {
 import { readAnswerKeyFile, exportAnswerKeyTemplateXlsx, exportAnswerKeyTemplateDocx, exportAnswerKeyTemplateCsv, exportAnswerKeyTemplateTxt, readRosterFile, exportRosterTemplateXlsx, exportRosterTemplateDocx, exportRosterTemplateCsv, exportRosterTemplateTxt, exportScoresXlsx, exportStatsXlsx, exportScoresTxt } from './excel-key.js';
 import { autoDetectTemplateFromImageData } from './template-autodetect.js';
 
-export const APP_VERSION = 'v2.34.12';
-export const APP_VERSION_LABEL = 'v2.34.12';
+export const APP_VERSION = 'v2.34.13';
+export const APP_VERSION_LABEL = 'v2.34.13';
 const ONBOARDING_DONE_KEY = 'omr_onboarding_done';
 const OPENCV_CACHE_NAME = 'omr-opencv-permanent-v1';
 const STORAGE_KEY = 'omr_grader_pwa_state_v1';
@@ -184,6 +184,78 @@ async function deleteSheetImage(id) {
 
 let activeScoreFilter = 'all';
 let activeScoreClassFilter = '__all__';
+let activeScoreSearch = '';
+let activeScoreSort = 'default';
+let viewerNavIds = [];
+let viewerReviewMode = false;
+let viewerOpenedFromScores = false;
+let viewerSavedScrollY = 0;
+let isSwitchingViewer = false;
+
+function isRecordNeedsReview(r) {
+  return Boolean(r && (r.needsReview || r.status === 'MISSING_EXAM_CODE'));
+}
+
+function normalizeSearchText(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+}
+
+function getVietnameseSortKey(name) {
+  const raw = String(name || '').trim();
+  if (!raw || raw === '—' || raw === 'Chưa rõ tên' || raw === 'Ngoài danh sách' || raw === 'Ngoài danh sách lớp') {
+    return null;
+  }
+  const parts = raw.split(/\s+/).filter(Boolean);
+  const given = parts[parts.length - 1] || raw;
+  return `${given} ${raw}`;
+}
+
+function sortScoreRecords(list, sortMode) {
+  const arr = [...list];
+  if (!sortMode || sortMode === 'default') return arr;
+  const cmpSbd = (a, b) => {
+    const sa = String(a.sbd || '').trim();
+    const sb = String(b.sbd || '').trim();
+    if (!sa && !sb) return 0;
+    if (!sa) return 1;
+    if (!sb) return -1;
+    return sa.localeCompare(sb, 'vi', { numeric: true });
+  };
+  if (sortMode === 'sbd_asc') return arr.sort(cmpSbd);
+  if (sortMode === 'sbd_desc') return arr.sort((a, b) => {
+    const sa = String(a.sbd || '').trim();
+    const sb = String(b.sbd || '').trim();
+    if (!sa && !sb) return 0;
+    if (!sa) return 1;
+    if (!sb) return -1;
+    return sb.localeCompare(sa, 'vi', { numeric: true });
+  });
+  if (sortMode === 'name_asc' || sortMode === 'name_desc') {
+    const dir = sortMode === 'name_asc' ? 1 : -1;
+    return arr.sort((a, b) => {
+      const ka = getVietnameseSortKey(a.studentName);
+      const kb = getVietnameseSortKey(b.studentName);
+      if (!ka && !kb) return cmpSbd(a, b);
+      if (!ka) return 1;
+      if (!kb) return -1;
+      const diff = ka.localeCompare(kb, 'vi', { sensitivity: 'base' });
+      return diff !== 0 ? diff * dir : cmpSbd(a, b);
+    });
+  }
+  if (sortMode === 'score_desc') {
+    return arr.sort((a, b) => ((Number(b.totalScore) || 0) - (Number(a.totalScore) || 0)) || cmpSbd(a, b));
+  }
+  if (sortMode === 'score_asc') {
+    return arr.sort((a, b) => ((Number(a.totalScore) || 0) - (Number(b.totalScore) || 0)) || cmpSbd(a, b));
+  }
+  return arr;
+}
 
 function normClassKey(cls) {
   return String(cls || '').trim().toLowerCase();
@@ -3074,6 +3146,185 @@ function renderViewerQuickStudentPicker(exam, record) {
   sel.innerHTML = opts.join('');
 }
 
+function getEffectiveViewerNavIds(exam) {
+  const existing = new Set((exam?.results || []).map((r) => r.id));
+  let ids = viewerNavIds.filter((id) => existing.has(id));
+  if (activeResultId && !ids.includes(activeResultId)) {
+    const shownValid = shownResultIds.filter((id) => existing.has(id));
+    if (shownValid.includes(activeResultId)) {
+      ids = shownValid;
+    } else {
+      ids = (exam?.results || []).map((r) => r.id);
+    }
+    viewerNavIds = [...ids];
+  }
+  return ids;
+}
+
+function updateViewerNavBar(exam) {
+  const prevBtn = document.getElementById('btn-viewer-prev');
+  const nextBtn = document.getElementById('btn-viewer-next');
+  const posEl = document.getElementById('viewer-nav-pos');
+  const badgeEl = document.getElementById('viewer-review-mode-badge');
+  const ids = getEffectiveViewerNavIds(exam);
+  const idx = activeResultId ? ids.indexOf(activeResultId) : -1;
+  if (posEl) {
+    posEl.textContent = ids.length > 0 && idx >= 0 ? `${idx + 1}/${ids.length}` : '1/1';
+  }
+  if (prevBtn) prevBtn.disabled = idx <= 0;
+  if (nextBtn) nextBtn.disabled = idx < 0 || idx >= ids.length - 1;
+  if (badgeEl) badgeEl.classList.toggle('hidden', !viewerReviewMode);
+}
+
+function flushPendingViewerEdits() {
+  const exam = getActiveExam();
+  if (!exam || !activeResultId) return false;
+  const card = document.getElementById('graded-viewer-card');
+  if (!card || card.classList.contains('hidden')) return false;
+  const record = (exam.results || []).find((r) => r.id === activeResultId);
+  if (!record) return false;
+
+  const sbdEl = document.getElementById('viewer-edit-sbd');
+  const codeEl = document.getElementById('viewer-edit-code');
+  const clsEl = document.getElementById('viewer-edit-class');
+  const nameEl = document.getElementById('viewer-edit-name');
+  const essayEl = document.getElementById('viewer-edit-essay');
+
+  const prevSbd = String(record.sbd || '').trim();
+  const prevCode = String(record.examCode || '').trim();
+  const prevCls = String(record.className || '').trim();
+  const autoBlankNames = ['Chưa rõ tên', 'Ngoài danh sách', 'Ngoài danh sách lớp'];
+  const prevDisplayedName = record.manualStudentName || (!autoBlankNames.includes(record.studentName) ? (record.studentName || '') : '');
+  const prevEssay = record.essayScore != null ? String(record.essayScore) : '';
+
+  const nextSbd = (sbdEl?.value || '').trim();
+  const nextCode = (codeEl?.value || '').trim();
+  const nextCls = (clsEl?.value || '').trim();
+  const nextName = (nameEl?.value || '').trim();
+  const rawEssayStr = (essayEl?.value || '').trim().replace(',', '.');
+
+  let nextEssayVal = record.essayScore ?? null;
+  let essayChanged = false;
+  if (rawEssayStr === '') {
+    if (prevEssay !== '') {
+      nextEssayVal = null;
+      essayChanged = true;
+    }
+  } else {
+    const parsed = Number(rawEssayStr);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      const rounded = Math.round(parsed * 100) / 100;
+      if (rounded !== record.essayScore) {
+        nextEssayVal = rounded;
+        essayChanged = true;
+      }
+    }
+  }
+
+  const sbdChanged = nextSbd !== prevSbd;
+  const codeChanged = nextCode !== prevCode;
+  const clsChanged = nextCls !== prevCls;
+  const nameChanged = nextName !== prevDisplayedName;
+
+  if (!sbdChanged && !codeChanged && !clsChanged && !nameChanged && !essayChanged) {
+    return false;
+  }
+
+  record.sbd = nextSbd;
+  record.examCode = nextCode;
+  record.className = nextCls;
+  if (nextCls) {
+    exam.classes = exam.classes || [];
+    if (!exam.classes.some((c) => normClassKey(c) === normClassKey(nextCls))) {
+      exam.classes.push(nextCls);
+    }
+  }
+  if (sbdChanged || clsChanged) {
+    delete record.manualStudentName;
+    if (Array.isArray(record.confirmedWarnings)) {
+      record.confirmedWarnings = record.confirmedWarnings.filter((w) => !w.startsWith('Trùng số báo danh:'));
+    }
+  } else if (nameChanged) {
+    const autoInfo = findStudentInfo(exam, record.sbd, record.className);
+    if (nextName && nextName !== autoInfo.name && !autoBlankNames.includes(nextName)) {
+      record.manualStudentName = nextName;
+    } else {
+      delete record.manualStudentName;
+    }
+  }
+  if (essayChanged) {
+    record.essayScore = nextEssayVal;
+  }
+
+  refreshAllDuplicateWarnings(exam);
+  saveState();
+  renderGradeClassBar(exam);
+  renderScoresDashboard();
+  return true;
+}
+
+async function openResultFromScores(resultId, { reviewMode = false, navIds = null } = {}) {
+  viewerSavedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+  viewerOpenedFromScores = true;
+  viewerReviewMode = Boolean(reviewMode);
+  viewerNavIds = Array.isArray(navIds) ? [...navIds] : [...shownResultIds];
+  switchMainTab('scan');
+  await openResultInViewer(resultId);
+  const card = document.getElementById('graded-viewer-card');
+  if (card) {
+    const headerH = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--header-height'), 10) || 64;
+    const top = Math.max(0, card.getBoundingClientRect().top + window.scrollY - headerH - 8);
+    window.scrollTo({ top, left: 0, behavior: 'instant' });
+  }
+}
+
+async function navigateViewer(delta) {
+  if (isSwitchingViewer || !delta) return;
+  const exam = getActiveExam();
+  if (!exam || !activeResultId) return;
+  isSwitchingViewer = true;
+  try {
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl.id && activeEl.id.startsWith('viewer-edit-')) {
+      activeEl.blur();
+    }
+    flushPendingViewerEdits();
+    const ids = getEffectiveViewerNavIds(exam);
+    const idx = ids.indexOf(activeResultId);
+    const nextIdx = idx + delta;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= ids.length) return;
+    await openResultInViewer(ids[nextIdx]);
+  } finally {
+    isSwitchingViewer = false;
+  }
+}
+
+function closeResultViewer() {
+  if (isSwitchingViewer) return;
+  isSwitchingViewer = true;
+  try {
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl.id && activeEl.id.startsWith('viewer-edit-')) {
+      activeEl.blur();
+    }
+    flushPendingViewerEdits();
+    document.getElementById('graded-viewer-card')?.classList.add('hidden');
+    activeResultId = null;
+    viewerReviewMode = false;
+    stopVietnameseSpeech();
+    if (viewerOpenedFromScores) {
+      const targetY = viewerSavedScrollY;
+      viewerOpenedFromScores = false;
+      switchMainTab('scores');
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
+      });
+    }
+  } finally {
+    isSwitchingViewer = false;
+  }
+}
+
 async function openResultInViewer(resultId) {
   const exam = getActiveExam();
   if (!exam) return;
@@ -3082,6 +3333,7 @@ async function openResultInViewer(resultId) {
 
   activeResultId = resultId;
   document.getElementById('graded-viewer-card').classList.remove('hidden');
+  updateViewerNavBar(exam);
 
   const warnEl = document.getElementById('viewer-warnings');
   if (record.smartWarnings?.length) {
@@ -3095,11 +3347,26 @@ async function openResultInViewer(resultId) {
       btn.textContent = '✓ Xác nhận bài không lỗi';
       btn.className = 'w-full min-h-[2.75rem] rounded-lg bg-brand-700 text-white text-sm font-bold';
       btn.addEventListener('click', async () => {
+        flushPendingViewerEdits();
         record.confirmedWarnings = [...(record.confirmedWarnings || []), ...canConfirm];
         recomputeRecord(exam, record);
         saveState();
         refreshAfterResultsChange(exam);
         document.getElementById('btn-last-result')?.classList.add('hidden');
+        if (viewerReviewMode && !isRecordNeedsReview(record)) {
+          const curIdx = viewerNavIds.indexOf(record.id);
+          const byId = new Map((exam.results || []).map((r) => [r.id, r]));
+          viewerNavIds = viewerNavIds.filter((id) => id !== record.id && isRecordNeedsReview(byId.get(id)));
+          if (viewerNavIds.length > 0) {
+            const nextId = viewerNavIds[Math.min(Math.max(curIdx, 0), viewerNavIds.length - 1)];
+            await openResultInViewer(nextId);
+            showToast(`Đã xác nhận — sang bài lỗi kế tiếp (còn ${viewerNavIds.length} bài).`);
+            return;
+          }
+          showToast('Đã duyệt xong toàn bộ bài cần kiểm tra!');
+          closeResultViewer();
+          return;
+        }
         await openResultInViewer(record.id);
         showToast('Đã xác nhận bài, không còn cảnh báo.');
       });
@@ -3571,11 +3838,19 @@ function renderScoresDashboard() {
   const compCard = document.getElementById('class-comparison-card');
   const compBody = document.getElementById('class-comparison-body');
 
+  const cardListEl = document.getElementById('scores-card-list');
+  const toolsBar = document.getElementById('scores-tools-bar');
+  const reviewErrBtn = document.getElementById('btn-review-errors');
+  const reviewErrCount = document.getElementById('review-errors-count');
+
   if (results.length === 0) {
     shownResultIds = [];
     updateBulkBar();
     emptyEl.classList.remove('hidden');
     wrapEl.classList.add('hidden');
+    cardListEl?.classList.add('hidden');
+    toolsBar?.classList.add('hidden');
+    reviewErrBtn?.classList.add('hidden');
     kpiGrid.classList.add('hidden');
     analyticsGrid.classList.add('hidden');
     classBar?.classList.add('hidden');
@@ -3672,14 +3947,36 @@ function renderScoresDashboard() {
   const filterBar = document.getElementById('scores-filter-bar');
   const filterCountEl = document.getElementById('scores-filter-count');
   if (filterBar) filterBar.classList.remove('hidden');
+  if (toolsBar) toolsBar.classList.remove('hidden');
+  if (cardListEl) cardListEl.classList.remove('hidden');
 
-  const filtered = classResults.filter((r) => {
+  const errorCountInClass = classResults.filter(isRecordNeedsReview).length;
+  if (reviewErrBtn) {
+    reviewErrBtn.classList.toggle('hidden', errorCountInClass === 0);
+  }
+  if (reviewErrCount) {
+    reviewErrCount.textContent = String(errorCountInClass);
+  }
+
+  const queryNorm = normalizeSearchText(activeScoreSearch);
+  const querySbdNorm = normSbd(activeScoreSearch);
+
+  const filteredRaw = classResults.filter((r) => {
     const sc = Number(r.totalScore) || 0;
-    if (activeScoreFilter === 'below5') return sc < 5;
-    if (activeScoreFilter === 'good8') return sc >= 8;
-    if (activeScoreFilter === 'error') return Boolean(r.needsReview || r.status === 'MISSING_EXAM_CODE');
+    if (activeScoreFilter === 'below5' && !(sc < 5)) return false;
+    if (activeScoreFilter === 'good8' && !(sc >= 8)) return false;
+    if (activeScoreFilter === 'error' && !isRecordNeedsReview(r)) return false;
+    if (queryNorm) {
+      const nameHit = normalizeSearchText(r.studentName).includes(queryNorm);
+      const sbdRaw = String(r.sbd || '').toLowerCase();
+      const sbdHit = sbdRaw.includes(queryNorm) || (querySbdNorm && normSbd(r.sbd).toLowerCase().includes(querySbdNorm.toLowerCase()));
+      const clsHit = normalizeSearchText(r.className).includes(queryNorm);
+      if (!nameHit && !sbdHit && !clsHit) return false;
+    }
     return true;
   });
+
+  const filtered = sortScoreRecords(filteredRaw, activeScoreSort);
 
   document.querySelectorAll('.score-filter-btn').forEach((btn) => {
     const isAct = btn.dataset.scoreFilter === activeScoreFilter;
@@ -3701,6 +3998,9 @@ function renderScoresDashboard() {
 
   if (filtered.length === 0) {
     tbody.innerHTML = '<tr><td colspan="11" class="py-6 text-center text-xs text-slate-400">Không có bài nào khớp bộ lọc đang chọn.</td></tr>';
+    if (cardListEl) {
+      cardListEl.innerHTML = '<div class="rounded-xl bg-slate-50 border border-slate-200 py-6 px-4 text-center text-xs text-slate-400">Không có bài nào khớp bộ lọc đang chọn.</div>';
+    }
     return;
   }
 
@@ -3722,11 +4022,45 @@ function renderScoresDashboard() {
         <td class="py-2.5 px-3 text-right text-slate-600">${r.essayScore != null ? escapeHtml(r.essayScore) : '—'}</td>
         <td class="py-2.5 px-3 text-right font-bold text-brand-700">${escapeHtml(r.totalScore)}</td>
         <td class="py-2.5 px-3 text-center">
-          ${r.needsReview ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">Cần kiểm tra</span>' : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">Hợp lệ</span>'}
+          ${isRecordNeedsReview(r) ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">Cần kiểm tra</span>' : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">Hợp lệ</span>'}
         </td>
       </tr>`
     )
     .join('');
+
+  if (cardListEl) {
+    cardListEl.innerHTML = filtered
+      .map((r) => {
+        const isErr = isRecordNeedsReview(r);
+        const essayChip = r.essayScore != null ? `<span>TL: <strong>${escapeHtml(r.essayScore)}</strong></span>` : '';
+        return `
+        <article data-open-result="${escapeHtml(r.id)}" class="score-card${isErr ? ' is-error' : ''}">
+          <div class="score-card-top">
+            <div class="score-card-meta">
+              <span data-row-actions class="inline-flex items-center">
+                <input type="checkbox" data-select-result="${escapeHtml(r.id)}" ${selectedResultIds.has(r.id) ? 'checked' : ''} aria-label="Chọn bài" class="w-4 h-4 accent-teal-700">
+              </span>
+              <span class="score-card-sbd">SBD ${escapeHtml(r.sbd || '—')}</span>
+              ${r.className ? `<span class="score-card-cls">${escapeHtml(r.className)}</span>` : ''}
+              ${r.examCode ? `<span class="score-card-cls">Đề ${escapeHtml(r.examCode)}</span>` : ''}
+              ${isErr ? '<span class="score-card-badge-err">Cần kiểm tra</span>' : ''}
+            </div>
+            <button type="button" data-row-actions data-delete-result="${escapeHtml(r.id)}" aria-label="Xóa bài" class="score-card-del">✕</button>
+          </div>
+          <div class="score-card-main">
+            <div class="score-card-name">${escapeHtml(r.studentName || '—')}</div>
+            <div class="score-card-total">${escapeHtml(r.totalScore)}</div>
+          </div>
+          <div class="score-card-parts">
+            <span>P.I: <strong>${escapeHtml(r.part1.score)}</strong></span>
+            <span>P.II: <strong>${escapeHtml(r.part2.score)}</strong></span>
+            <span>P.III: <strong>${escapeHtml(r.part3.score)}</strong></span>
+            ${essayChip}
+          </div>
+        </article>`;
+      })
+      .join('');
+  }
 }
 
 async function copyZaloQuickReport() {
@@ -4625,7 +4959,7 @@ function bindEvents() {
     const btn = e.target.closest('[data-open-result]');
     if (btn) openResultInViewer(btn.dataset.openResult);
   });
-  document.getElementById('scores-table-body')?.addEventListener('click', (e) => {
+  const handleScoresListClick = (e) => {
     const delBtn = e.target.closest('[data-delete-result]');
     if (delBtn) return deleteResults([delBtn.dataset.deleteResult]);
     const box = e.target.closest('[data-select-result]');
@@ -4635,11 +4969,75 @@ function bindEvents() {
       return updateBulkBar();
     }
     if (e.target.closest('[data-row-actions]')) return;
-    const row = e.target.closest('[data-open-result]');
-    if (!row) return;
-    switchMainTab('scan');
-    openResultInViewer(row.dataset.openResult);
+    const item = e.target.closest('[data-open-result]');
+    if (!item) return;
+    openResultFromScores(item.dataset.openResult);
+  };
+  document.getElementById('scores-table-body')?.addEventListener('click', handleScoresListClick);
+  document.getElementById('scores-card-list')?.addEventListener('click', handleScoresListClick);
+
+  document.getElementById('btn-viewer-prev')?.addEventListener('click', () => navigateViewer(-1));
+  document.getElementById('btn-viewer-next')?.addEventListener('click', () => navigateViewer(1));
+  document.getElementById('btn-viewer-close')?.addEventListener('click', closeResultViewer);
+
+  document.addEventListener('keydown', (e) => {
+    const card = document.getElementById('graded-viewer-card');
+    if (!card || card.classList.contains('hidden') || !activeResultId) return;
+    if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const activeEl = document.activeElement;
+    if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT' || activeEl.isContentEditable)) {
+      return;
+    }
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      navigateViewer(-1);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      navigateViewer(1);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeResultViewer();
+    }
   });
+
+  // Vuốt trái/phải đổi bài trong màn hình xem bài (bỏ qua khi phóng to hoặc chạm trên ảnh phiếu/ô nhập)
+  (() => {
+    const card = document.getElementById('graded-viewer-card');
+    if (!card) return;
+    let swipeStart = null;
+    card.addEventListener('touchstart', (e) => {
+      swipeStart = null;
+      if (e.touches.length !== 1) return;
+      if (window.visualViewport && window.visualViewport.scale > 1.05) return;
+      if (e.target.closest('input, textarea, select, [type="range"], #result-overlay-canvas, [data-no-swipe]')) return;
+      let node = e.target;
+      while (node && node !== card) {
+        if (node.scrollWidth > node.clientWidth + 4) return;
+        node = node.parentElement;
+      }
+      const t = e.touches[0];
+      swipeStart = { x: t.clientX, y: t.clientY, time: Date.now() };
+    }, { passive: true });
+    card.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 1) swipeStart = null;
+    }, { passive: true });
+    card.addEventListener('touchend', (e) => {
+      if (!swipeStart) return;
+      const start = swipeStart;
+      swipeStart = null;
+      if (window.visualViewport && window.visualViewport.scale > 1.05) return;
+      const t = e.changedTouches?.[0];
+      if (!t) return;
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      const dt = Date.now() - start.time;
+      if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && dt < 650) {
+        navigateViewer(dx < 0 ? 1 : -1);
+      }
+    }, { passive: true });
+    card.addEventListener('touchcancel', () => { swipeStart = null; }, { passive: true });
+  })();
 
   document.getElementById('result-overlay-canvas')?.addEventListener('click', handleCanvasManualEdit);
 
@@ -4820,6 +5218,7 @@ function bindEvents() {
   });
 
   const handleManualHeaderEdit = async (e) => {
+    if (isSwitchingViewer) return;
     const exam = getActiveExam();
     if (!exam || !activeResultId) return;
     const record = (exam.results || []).find((r) => r.id === activeResultId);
@@ -5374,6 +5773,29 @@ function bindEvents() {
     btn.addEventListener('click', () => {
       activeScoreFilter = btn.dataset.scoreFilter || 'all';
       renderScoresDashboard();
+    });
+  });
+  document.getElementById('scores-search-input')?.addEventListener('input', (e) => {
+    activeScoreSearch = e.target.value || '';
+    renderScoresDashboard();
+  });
+  document.getElementById('scores-sort-select')?.addEventListener('change', (e) => {
+    activeScoreSort = e.target.value || 'default';
+    renderScoresDashboard();
+  });
+  document.getElementById('btn-review-errors')?.addEventListener('click', () => {
+    const exam = getActiveExam();
+    if (!exam) return;
+    const errList = sortScoreRecords(
+      getClassFilteredResults(exam).filter(isRecordNeedsReview),
+      activeScoreSort
+    );
+    if (errList.length === 0) {
+      return showToast('Không có bài nào cần kiểm tra.');
+    }
+    openResultFromScores(errList[0].id, {
+      reviewMode: true,
+      navIds: errList.map((r) => r.id)
     });
   });
   document.getElementById('btn-export-xlsx')?.addEventListener('click', exportScoresToExcelXlsx);

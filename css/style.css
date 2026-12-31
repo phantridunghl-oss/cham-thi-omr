@@ -766,3 +766,328 @@ html[data-theme="dark"] #toast {
 html[data-theme="dark"] .modal-backdrop {
   background-color: rgba(2, 6, 23, 0.72);
 }
+
+/* ===== Bảng điểm nâng cao & Thanh điều hướng xem bài (v2.34.13) ===== */
+.viewer-nav-bar {
+  position: sticky;
+  top: calc(var(--header-height) + env(safe-area-inset-top, 0px));
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -1rem -1rem 0.25rem;
+  padding: 0.6rem 0.85rem;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid #e2e8f0;
+  border-radius: 1rem 1rem 0 0;
+}
+@media (min-width: 640px) {
+  .viewer-nav-bar {
+    margin: -1.25rem -1.25rem 0.25rem;
+    padding: 0.65rem 1.25rem;
+  }
+}
+.viewer-nav-btn {
+  min-height: 2.25rem;
+  padding: 0.35rem 0.8rem;
+  border-radius: 0.65rem;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.viewer-nav-btn:hover:not(:disabled) {
+  background: #e2e8f0;
+}
+.viewer-nav-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.viewer-nav-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.viewer-nav-pos {
+  font-size: 0.875rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #0f172a;
+}
+.viewer-review-badge {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #ffe4e6;
+  color: #be123c;
+  white-space: nowrap;
+}
+.viewer-nav-close {
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.55rem;
+  border-radius: 0.65rem;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-size: 0.875rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.viewer-nav-close:hover {
+  background: #fee2e2;
+  border-color: #fda4af;
+  color: #be123c;
+}
+
+.scores-tools-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.scores-search-wrap {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.scores-search-input {
+  width: 100%;
+  min-height: 2.35rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.75rem;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.8125rem;
+}
+.scores-search-input:focus {
+  outline: none;
+  border-color: #0f766e;
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.16);
+}
+.scores-tools-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.scores-sort-select {
+  min-height: 2.35rem;
+  max-width: 100%;
+  padding: 0.4rem 0.65rem;
+  border-radius: 0.75rem;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.btn-review-errors {
+  min-height: 2.35rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: 0.75rem;
+  background: #e11d48;
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(225, 29, 72, 0.25);
+}
+.btn-review-errors:hover {
+  background: #be123c;
+}
+
+/* Thẻ gọn trên điện thoại (<768px), bảng đầy đủ trên máy tính (>=768px) */
+.scores-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.scores-card-list.hidden {
+  display: none !important;
+}
+@media (max-width: 767px) {
+  #scores-table-wrap {
+    display: none !important;
+  }
+}
+@media (min-width: 768px) {
+  #scores-card-list {
+    display: none !important;
+  }
+}
+.score-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 0.875rem;
+  background: #ffffff;
+  padding: 0.75rem 0.85rem;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.score-card.is-error {
+  border-color: #fda4af;
+  background: #fff1f2;
+}
+.score-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.score-card-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.score-card-sbd {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #334155;
+  background: #f1f5f9;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+.score-card-cls {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: #475569;
+}
+.score-card-badge-err {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #ffe4e6;
+  color: #be123c;
+  white-space: nowrap;
+}
+.score-card-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.score-card-name {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.3;
+  min-width: 0;
+  flex: 1;
+}
+.score-card-total {
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1;
+  color: #0f766e;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.score-card-parts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 0.75rem;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+.score-card-parts strong {
+  color: #0f172a;
+  font-weight: 700;
+}
+.score-card-del {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  background: #fff1f2;
+  color: #be123c;
+  font-size: 0.75rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* Dark mode cho thanh xem bài, tìm kiếm, sắp xếp & thẻ bảng điểm */
+html[data-theme="dark"] .viewer-nav-bar {
+  background: rgba(17, 24, 39, 0.96);
+  border-bottom-color: #334155;
+}
+html[data-theme="dark"] .viewer-nav-btn {
+  background: #1e293b;
+  border-color: #475569;
+  color: #f1f5f9;
+}
+html[data-theme="dark"] .viewer-nav-btn:hover:not(:disabled) {
+  background: #334155;
+}
+html[data-theme="dark"] .viewer-nav-pos {
+  color: #f1f5f9;
+}
+html[data-theme="dark"] .viewer-review-badge {
+  background: #4c0519;
+  color: #fda4af;
+}
+html[data-theme="dark"] .viewer-nav-close {
+  background: #1e293b;
+  border-color: #475569;
+  color: #cbd5e1;
+}
+html[data-theme="dark"] .viewer-nav-close:hover {
+  background: #4c0519;
+  border-color: #9f1239;
+  color: #fda4af;
+}
+html[data-theme="dark"] .scores-search-input,
+html[data-theme="dark"] .scores-sort-select {
+  background: #1e293b;
+  border-color: #475569;
+  color: #f1f5f9;
+}
+html[data-theme="dark"] .score-card {
+  background: #111827;
+  border-color: #334155;
+}
+html[data-theme="dark"] .score-card.is-error {
+  background: #2b1320;
+  border-color: #9f1239;
+}
+html[data-theme="dark"] .score-card-sbd {
+  background: #1e293b;
+  color: #e2e8f0;
+}
+html[data-theme="dark"] .score-card-cls,
+html[data-theme="dark"] .score-card-parts {
+  color: #94a3b8;
+}
+html[data-theme="dark"] .score-card-name,
+html[data-theme="dark"] .score-card-parts strong {
+  color: #f1f5f9;
+}
+html[data-theme="dark"] .score-card-total {
+  color: #2dd4bf;
+}
+html[data-theme="dark"] .score-card-badge-err {
+  background: #4c0519;
+  color: #fda4af;
+}
+html[data-theme="dark"] .score-card-del {
+  background: #3b1323;
+  color: #fda4af;
+}
